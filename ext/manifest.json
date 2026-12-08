@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "WD Checker — Jembatan + CS Tools",
+  "version": "3.0.0",
+  "description": "Jembatan web WD Checker (baca BO pakai login profile Chrome ini atau cookie tempel) + CS Tools di halaman BO.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArcZGEb+lInrUbEuO90JkXsZ+ZC1Gtm0LkBMDIJfdMxelhoTeLvNM8KoeHsI14ETvaC9EIfayZz9WE+z8iNPp2Oa9Nd5hzSuObrgDA2LyqXoZgOg52BGnC6CbUSUx9bQJitYKFvjw3JIzEUgiLfw3tGHH6dko26TxvClTTnPfo8muXcZ8ax+IQGwherEiuALU7Z7GpOvuIQa6O5M6Oy/5PeWVTcf9r6zpKAyR8d9FkftOSGhJhj09IOq6PECyRXiBuYzcRyjYjH2WGPhnSlivEKw2BwhjJEzxYjuuCoHEyki7LQjHbs/4R42X9hYsUVg/Xxh8SvG0V5wfESXWYA/8+QIDAQAB",
+  "icons": { "128": "icon128.png" },
+  "action": { "default_title": "Buka WD Checker" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "externally_connectable": {
+    "matches": ["https://stevenkwok07.github.io/*", "http://localhost/*", "http://127.0.0.1/*"]
+  },
+  "content_scripts": [
+    { "matches": ["*://*/*"], "js": ["bridge.js"], "run_at": "document_start", "all_frames": true },
+    { "matches": ["*://*/*"], "js": ["content.js"], "run_at": "document_idle", "all_frames": true, "world": "MAIN" }
+  ],
+  "minimum_chrome_version": "111"
+}

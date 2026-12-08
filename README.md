@@ -1,49 +1,44 @@
-# WD Checker + CS Tools
+# WD CHECKER
 
-Satu script buat panel admin:
+Web **WD Checker multi web**: WD pending ≥ Rp 2.000.000 dari semua BO digabung jadi satu tabel (kolom **Web** di ujung), win/lose per betting type & provider, popup **Detail** (info member, rekening, Game Statement, Turn Over kayak halaman BO), **Rekening Member** (pilih web → cari member → nonaktifin / aktifin / hapus / tambah / ganti rekening), Cek Risky Level sport.
 
-- **Instant Transaction** → WD Checker **multi web**: WD pending dari semua web digabung jadi satu tabel (kolom **Web** di ujung), tiap web punya chip status di atas. WD pending, win/lose per betting type & provider, panel **Detail** (info member, cocokin rekening WD ke Bank Listing, kelola rekening: nonaktifin / aktifin / hapus / tambah / ganti, Game Statement, tiket sport), Cek Risky Level, tab **Rekening Member** (panel CS Tools), **Adjust Bulk** (Ctrl+D).
-- **Account Listing / Admin Deposit / Admin Withdrawal** → CS Tools: Account Manager, Deposit satuan, Bulk saldo, QRISHOKI, Rekening Checker, ShopeePay.
+**Web:** https://stevenkwok07.github.io/admin/
 
-Semua fitur baru jalan sesudah **login (ID + password)**. ID & password minta ke admin. Di kode cuma ada hash-nya.
+Ekstensi yang sama juga masang **CS Tools** di halaman BO (Account Listing, Admin Deposit, Admin Withdrawal: Account Manager, Rekening Checker, Deposit satuan, Bulk saldo add & kurang, QRISHOKI, ShopeePay).
 
-## Multi web
+## Pasang (sekali per profile Chrome)
 
-1. Login ke semua BO di **Chrome profile yang sama**. Web yang login-nya cuma ada di profile lain nggak bisa kebaca.
-2. Buka Instant Transaction salah satu BO (itu jadi "web utama" dashboard).
-3. Klik **＋ Tambah web**, isi alamat BO (link halaman mana aja dari BO itu) dan namanya. Daftar web disimpan di browser, per web utama.
-4. Chip web: titik hijau = kebaca, merah = belum login / error (klik ↗ Login di Pengaturan web). Klik chip = tampilkan web itu aja.
+1. Download ZIP repo ini (Code → Download ZIP), lalu ekstrak.
+2. Buka `chrome://extensions`, nyalain **Developer mode**.
+3. Klik **Load unpacked**, pilih folder `ext`. (Ekstensi lama "WD Checker + CS Tools" / Tampermonkey CS Tools dimatiin biar nggak dobel.)
+4. Buka web di atas (atau klik ikon ekstensi), login pakai ID & password dari admin.
 
-- **Detail** tiap WD: info member, rekening (nonaktifin / aktifin / hapus / tambah / ganti langsung, di web asal WD-nya), Game Statement, per provider, **Turn Over** (tampilan sama kayak halaman Turn Over BO: filter provider, cari tiket, sorting, halaman).
-- **Rekening Member**: pilih web, panel CS Tools web itu kebuka di dalam tab.
-- **Adjust Bulk** cuma buat web utama (web yang lagi dibuka).
-- Web lain dibaca lewat **extension** (disarankan). Versi Tampermonkey pakai `GM_xmlhttpRequest` (Tampermonkey bakal minta izin akses domain lain pertama kali, pilih Always allow).
+Folder `ext` jangan dihapus atau dipindah setelah dipasang.
 
-## Pasang sebagai extension Chrome
+## Pakai
 
-1. Download repo ini (Code → Download ZIP), terus extract.
-2. Buka `chrome://extensions`, nyalain **Developer mode** (pojok kanan atas).
-3. Klik **Load unpacked**, pilih folder `extension`.
-4. Klik ikon extension → login. Login berlaku 12 jam buat semua web.
-5. Refresh halaman BO.
+1. **＋ Tambah web** → isi Nama + **Link BO** (halaman BO mana aja).
+2. **Login BO**
+   - *Login profile Chrome ini*: BO udah login di profile ini.
+   - *🍪 Cookie tempel*: BO login di profile lain. Di profile itu: buka BO → F12 → Network → klik request apa aja ke BO → Request Headers → copy isi **Cookie**, tempel di sini. Jangan Logout di profile itu (cookie ikut mati).
+3. **💾 Simpan**. Chip web: hijau = kebaca, merah = belum login / error.
+4. WD muncul otomatis (auto refresh). Klik judul kolom buat urutin. **▸ Detail** = popup; di popup klik judul kolom tabel (Win/Lose, Turnover, dll) buat urutin terbesar ↔ terkecil. Esc / klik luar = tutup.
+5. **Rekening Member**: kursor langsung di kolom cari; member kebuka → kursor langsung di kolom nomor rekening baru (tinggal tempel).
 
-Butuh Chrome 111 ke atas. Kalau script Tampermonkey-nya masih nyala, **matiin** biar nggak jalan dobel.
-
-## Pasang lewat Tampermonkey
-
-Buat script baru di Tampermonkey, paste isi `userscript/WD-Checker-CS-Tools.user.js`, Save.
-Login muncul di pojok kanan bawah halaman BO. Di versi ini login disimpan per web (12 jam).
+Cookie disimpan di ekstensi (PC itu aja), nggak di web dan nggak di repo. Web cuma bisa baca halaman BO yang dipakai WD Checker + ubah rekening member (daftar halaman di `ext/background.js`).
 
 ## Update
 
-Ubah `userscript/WD-Checker-CS-Tools.user.js`, naikin `@version`, terus jalanin:
+- **Web** (`index.html`, `app.css`, `net.js`, `app.js`): edit, naikin `?v=` di `index.html` dan `VERSI_WEB` di `app.js`, commit/push. GitHub Pages update 1–2 menit, semua PC tinggal refresh.
+- **Ekstensi** (`ext/`): kalau butuh halaman BO baru / CS Tools diubah. CS Tools diedit di `userscript/WD-Checker-CS-Tools.user.js`, terus `node tools/build.js` (bikin ulang `ext/content.js`). Naikin `version` di `ext/manifest.json` + `VERSI_EXT_MIN` di `net.js`. Tiap PC download ulang folder `ext` lalu klik ⟳ di `chrome://extensions`.
 
-```
-node tools/build.js
-```
+## Isi
 
-Itu bikin ulang `extension/content.js` dan nyamain versi di `manifest.json`. Abis itu di `chrome://extensions` klik ⟳ di extension-nya.
+| File | Isi |
+|---|---|
+| `net.js` | akses BO lewat ekstensi + baca WD, Game Statement, Turn Over, rekening, Account Listing |
+| `app.js`, `app.css`, `index.html` | tampilan |
+| `ext/` | ekstensi (ID tetap `mpopnpmfckpbocgfbmahnknnphnedkdp`): jembatan web + CS Tools di halaman BO |
+| `userscript/` | sumber CS Tools (juga bisa dipasang di Tampermonkey) |
 
-## Catatan login
-
-Login ini pagar biar orang lain nggak asal pakai. Karena script jalan di browser, orang yang ngerti tetap bisa bongkar. Jangan dianggap pengaman data BO, keamanan BO tetap di akun BO masing-masing.
+Login ID/password: yang disimpan cuma hash-nya. Ini pagar biar orang lain nggak asal pakai, bukan pengaman data BO.

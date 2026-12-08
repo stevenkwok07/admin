@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WD CHECKER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=3.0.0">
+</head>
+<body>
+<div id="wdc-root">
+<div class="hero">
+  <div class="hero-sub">◆ MULTI WEB ◆</div>
+  <h1>WD CHECKER</h1>
+  <div class="hero-tag">WD PENDING · WIN/LOSE · TURN OVER · REKENING MEMBER · RISKY LEVEL</div>
+  <span class="ver wait" id="ext-pill">cek jembatan…</span>
+</div>
+<div class="wrap">
+
+<!-- belum ada ekstensi -->
+<section class="pnl warn" id="no-ext" hidden>
+  <div class="ph"><h3>🔌 Pasang ekstensi WD Checker dulu</h3></div>
+  <div>Web ini ngambil data BO lewat ekstensi kecil di Chrome, pakai login BO di profile Chrome ini (atau cookie tempel). Cukup sekali per profile.</div>
+  <ol>
+    <li>Download <a href="https://github.com/stevenkwok07/admin/archive/refs/heads/main.zip" target="_blank" rel="noopener">ZIP repo</a>, ekstrak.</li>
+    <li>Buka <code>chrome://extensions</code> → nyalain <b>Developer mode</b> (kanan atas).</li>
+    <li>Klik <b>Load unpacked</b> → pilih folder <code>ext</code> di hasil ekstrak.</li>
+    <li>Balik ke sini, refresh (F5).</li>
+  </ol>
+  <div class="hint" id="no-ext-info">Folder <code>ext</code> jangan dihapus / dipindah setelah dipasang.</div>
+</section>
+
+<!-- login -->
+<section class="pnl gate" id="gate" hidden>
+  <div class="ph" style="justify-content:center"><h3>🔒 LOGIN</h3></div>
+  <form id="gate-form" autocomplete="off">
+    <input class="txt" name="uid" placeholder="ID" autocomplete="off">
+    <input class="txt" name="pw" type="password" placeholder="Password" autocomplete="off">
+    <div class="hint" id="gate-err" style="color:var(--bad);min-height:18px;margin:0 0 8px"></div>
+    <button class="btn go" type="submit">LOGIN</button>
+  </form>
+</section>
+
+<div id="app" hidden>
+<div class="top">
+  <span id="c-webs" style="display:contents"></span>
+  <button class="chip add" id="c-add-web">＋ Tambah web</button>
+  <span class="grow"></span>
+  <button class="pill stop" id="c-run" title="Auto refresh: klik untuk Start / Stop"><span class="dot"></span><span id="c-run-t">Auto refresh OFF</span></button>
+  <span class="pill">Berikutnya: <span id="c-next">-</span></span>
+  <span class="pill">Tiap <input class="txt" id="c-int" type="number" min="5" max="300" style="width:58px;padding:2px 6px"> dtk</span>
+  <button class="ib" id="c-ref" title="Refresh sekarang">⟳</button>
+  <button class="ib" id="c-logout" title="Logout">⏻</button>
+</div>
+
+<details class="pnl set" id="c-set">
+  <summary><h3>⚙ Pengaturan web</h3><small style="color:var(--mu)" id="c-set-info"></small><span class="grow"></span><span class="btn"></span></summary>
+  <div style="overflow-x:auto"><table class="webs"><thead><tr><th style="width:36px">On</th><th>Nama</th><th>Alamat</th><th>Login BO</th><th>Status</th><th style="width:220px"></th></tr></thead><tbody id="c-web-body"></tbody></table></div>
+  <div class="pnl" style="margin:12px 0 0;background:rgba(3,8,22,.6)">
+    <div class="ph" style="margin-bottom:8px;padding-bottom:8px"><h3 id="f-judul">＋ Web baru</h3></div>
+    <div class="form">
+      <label>Nama web<input class="txt" id="f-nama" placeholder="mis. MEGAWIN188" autocomplete="off"></label>
+      <label>Link BO<input class="txt" id="f-bo" placeholder="https://ug4c.ug-admin4.com/instanttransaction (halaman BO mana aja)" autocomplete="off"></label>
+    </div>
+    <div class="seg" id="f-mode"><button type="button" data-v="profile">🟢 Login profile Chrome ini</button><button type="button" data-v="cookie">🍪 Cookie tempel (profile lain)</button></div>
+    <div id="cookie-box" hidden>
+      <textarea class="ck" id="f-cookie" rows="2" placeholder="Paste isi Cookie BO dari profile lain"></textarea>
+      <div class="hint" id="cookie-info"></div>
+      <div class="hint">Di profile yang login BO: buka BO → F12 → <b>Network</b> → klik request apa aja ke BO → Request Headers → copy isi <b>Cookie</b>. Jangan Logout di profile itu (cookie ikut mati). Jangan kasih isi cookie ke siapa pun.</div>
+    </div>
+    <div class="rsearch">
+      <button class="btn go" id="f-simpan">💾 Simpan</button>
+      <button class="btn" id="f-baru">＋ Kosongin form</button>
+      <span class="hint" id="f-st" style="margin:0"></span>
+    </div>
+  </div>
+  <div class="hint">Web yang statusnya <b style="color:var(--bad)">belum login</b>: klik ↗ Login, login BO di situ, terus balik ke sini (langsung dicek ulang). Kalau BO-nya login di profile Chrome lain, pakai 🍪 Cookie tempel.</div>
+</details>
+
+<div class="tabs"><button class="tab act" data-view="wd">◷ WD Pending</button><button class="tab" data-view="rek">🏦 Rekening Member</button></div>
+
+<div id="c-view-wd">
+<div class="pnl">
+  <div class="ph"><h3>◷ WD Pending ≥ 2 juta <span style="color:var(--bad)" id="c-n">(0)</span> <span style="color:#fff">· Total Rp <span id="c-tot">0</span></span></h3><span class="grow"></span><small>Terakhir: <span id="c-last">-</span></small></div>
+  <div class="legend"><span id="c-leg-b"></span><span class="grow"></span>
+    <select id="c-web-filter" title="Tampilkan web"></select></div>
+  <div style="overflow-x:auto"><table class="utama"><thead><tr><th data-msort="waktu">Waktu</th><th data-msort="user">Username</th><th>Metode</th><th>No. Rekening</th><th data-msort="nominal" style="text-align:right">Nominal</th><th data-msort="wl">Status <small title="urut berdasarkan TOTAL win/lose">(W/L)</small></th><th data-msort="web">Web</th></tr></thead><tbody id="c-body"></tbody></table></div>
+  <div class="pg"><span>Tampilkan</span><select id="c-per"><option>10</option><option>25</option><option>50</option></select><span class="grow"></span><span id="c-pg"></span></div>
+  <div class="hint">Cuma WD <b style="color:var(--c3)">Rp 2.000.000 ke atas</b> yang diambil dari BO (biar ringan). Tiap baris otomatis nampilin win/lose per betting type & provider + TOTAL + TO (Game Statement WIB, kemarin–hari ini). Klik <b>▸ Detail</b> buat info member, rekening (bisa langsung diubah), Game Statement & Turn Over lengkap. Kolom <b>Web</b> = asal WD-nya.</div>
+</div>
+<div class="pnl">
+  <div class="ph"><div><h3>⚽ Cek Risky Level (Sport) <span style="color:#67e8f9" id="c-risk-n">(0)</span></h3><small id="c-risk-info">-</small></div><span class="grow"></span><button class="btn" id="c-risk-all">⧉ Copy semua</button></div>
+  <div style="overflow-x:auto"><table><thead><tr><th style="width:190px">ID</th><th>Format</th><th style="width:90px"></th></tr></thead><tbody id="c-risk-body"></tbody></table></div>
+</div>
+</div>
+
+<div id="c-view-rek" hidden>
+<div class="pnl">
+  <div class="ph"><div><h3>🏦 Rekening Member</h3><small>Pilih web, cari member (username / nomor rekening), terus nonaktifin / aktifin / hapus / tambah / ganti rekening.</small></div><span class="grow"></span><span class="rst" id="rk-st"></span></div>
+  <div class="rsearch">
+    <select id="rk-web" title="Web"></select>
+    <select id="rk-by" title="Cari berdasarkan"><option value="auto">Auto</option><option value="user">Username</option><option value="bank">No. Rekening</option></select>
+    <input class="txt" id="rk-q" placeholder="Username atau nomor rekening bank / e-wallet… (Enter)" autocomplete="off">
+    <button class="btn go" id="rk-cari">🔍 Cari</button>
+  </div>
+  <div id="rk-hasil"></div>
+</div>
+<div id="rk-cards"></div>
+</div>
+
+</div>
+<footer>WD CHECKER · web <span id="v-web"></span> · ekstensi <span id="v-ext">-</span></footer>
+</div>
+<div id="det-modal" hidden><div class="modal-in"><div id="det-isi"></div></div></div>
+</div>
+<div id="wdc-toast"></div>
+
+<script src="net.js?v=3.0.0"></script>
+<script src="app.js?v=3.0.0"></script>
+</body>
+</html>
