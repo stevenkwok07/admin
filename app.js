@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.1.1';
+const VERSI_WEB = '3.1.2';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -613,7 +613,12 @@ async function csPasang(siteId, paksa){
     if(f){
       const w = document.createElement('div'); w.id = 'member_search_form_wdc'; w.hidden = true;
       const f2 = document.importNode(f, true); f2.setAttribute('action', new URL(f.getAttribute('action') || '/account_listing', site.origin + '/').href);
-      f2.querySelectorAll('script').forEach(x => x.remove());
+      // cuma buat dibaca isiannya: tombol dibuang & id isian dihapus, biar CS Tools nggak "ngeklik Search"
+      // di form ini (kalau kekirim, browser pindah ke halaman BO -> 419 Page Expired)
+      f2.querySelectorAll('script, button, input[type=submit], input[type=button], input[type=image]').forEach(x => x.remove());
+      f2.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+      f2.removeAttribute('onsubmit');
+      f2.addEventListener('submit', e => e.preventDefault(), true);
       w.appendChild(f2); document.body.appendChild(w);
     }
     if(CSW.id !== site.id) return null;
