@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<style>
+  body{margin:0;width:250px;background:#1a1640;color:#fff;font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+  .box{padding:14px}
+  b{display:block;font-size:14px;margin-bottom:8px}
+  input{width:100%;box-sizing:border-box;margin:0 0 8px;padding:7px 9px;border-radius:8px;border:1px solid #4c3fa0;background:#0f0d22;color:#fff;outline:none}
+  button{width:100%;padding:8px;border:0;border-radius:8px;background:#7c3aed;color:#fff;font-weight:700;cursor:pointer}
+  button.out{background:#2a2650}
+  .e{color:#f87171;min-height:16px;font-size:12px;margin-bottom:6px}
+  .ok{color:#4ade80;margin-bottom:10px}
+  .hint{color:#a9a5d1;font-size:11px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="box">
+  <b>🔒 WD Checker + CS Tools</b>
+  <form id="masuk" autocomplete="off" hidden>
+    <input id="uid" placeholder="ID" autocomplete="off">
+    <input id="pw" type="password" placeholder="Password" autocomplete="off">
+    <div class="e" id="err"></div>
+    <button type="submit">Login</button>
+  </form>
+  <div id="sudah" hidden>
+    <div class="ok" id="info"></div>
+    <button class="out" id="keluar">Logout</button>
+  </div>
+  <div class="hint">Sesudah login / logout, refresh halaman BO-nya.</div>
+</div>
+<script src="auth.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
