@@ -15,6 +15,8 @@ Ekstensi yang sama juga masang **CS Tools** di halaman BO (Account Listing, Admi
 
 Folder `ext` jangan dihapus atau dipindah setelah dipasang.
 
+> ⚠ **Update ekstensi: JANGAN klik Remove.** Timpa isi folder `ext` pakai yang baru, terus klik ⟳ di `chrome://extensions`. Remove = daftar web + cookie di ekstensi ikut kehapus. (Daftar web dicadangin di web, bisa dipulihin pakai tombol ♻ Pulihkan, tapi cookie harus ditempel ulang.)
+
 ## Pakai
 
 1. **＋ Tambah web** → isi Nama + **Link BO** (halaman BO mana aja).

@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.1.0';
+const VERSI_WEB = '3.1.1';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -357,8 +357,35 @@ const rapikanCookie = teks => { const p = []; String(teks || '').split(/\r?\n/).
 async function simpanCfg(webs){
   CFG = await kirimExt({op:'simpanCfg', cfg:{webs}});
   setSites(CFG.webs); TOK.clear(); RK_FORM.clear();
+  cadangkan();
   renderWebs();
 }
+// ---------- cadangan daftar web ----------
+// Daftar web (nama, link BO, cara login) disalin ke browser web ini juga, biar kalau ekstensi dihapus / dipasang ulang
+// tinggal dipulihin. Cookie NGGAK ikut dicadangin (rahasia) -> web yang pakai cookie tempel harus ditempel ulang.
+const KEY_CADANGAN = 'wdc_cadangan_web_v1';
+function cadangkan(){
+  try{ if((CFG.webs || []).length) localStorage.setItem(KEY_CADANGAN, JSON.stringify({t: Date.now(), webs: CFG.webs.map(w => ({id:w.id, nama:w.nama, bo:w.bo, mode:w.mode, off:!!w.off}))})); }catch(e){}
+}
+function cadangan(){ try{ const c = JSON.parse(localStorage.getItem(KEY_CADANGAN) || 'null'); return c && Array.isArray(c.webs) && c.webs.length ? c : null; }catch(e){ return null; } }
+function tawarPulihkan(){
+  const c = cadangan(), box = $('#pulih');
+  if(!c || (CFG.webs || []).length){ box.hidden = true; return; }
+  box.hidden = false;
+  $('#pulih-info').textContent = `${c.webs.length} web (${c.webs.map(w => w.nama).join(', ')}) · dicadangin ${new Date(c.t).toLocaleString('id-ID')}`;
+}
+$('#pulih-go').addEventListener('click', async () => {
+  const c = cadangan(); if(!c) return;
+  try{
+    await simpanCfg(c.webs.map(w => Object.assign({}, w, {cookie:''})));
+    $('#pulih').hidden = true;
+    const ck = c.webs.filter(w => w.mode === 'cookie').map(w => w.nama);
+    toast(c.webs.length + ' web dipulihin' + (ck.length ? ' — tempel ulang cookie: ' + ck.join(', ') : ''));
+    if(ck.length) $('#c-set').open = true;
+    refresh();
+  }catch(e){ toast('Gagal: ' + e.message); }
+});
+$('#pulih-x').addEventListener('click', () => { $('#pulih').hidden = true; });
 $('#c-add-web').addEventListener('click', () => { $('#c-set').open = true; isiForm(''); setTimeout(() => $('#f-nama').focus(), 30); });
 $('#f-mode').addEventListener('click', e => { const b = e.target.closest('button'); if(b) segSet(b.dataset.v); });
 $('#f-baru').addEventListener('click', () => isiForm(''));
@@ -639,6 +666,7 @@ async function masukApp(){
   CFG = await kirimExt({op:'cfg'});
   setSites(CFG.webs);
   renderWebs(); isiForm('');
+  cadangkan(); tawarPulihkan();
   if(!SITES.length) $('#c-set').open = true;
   render(); renderRun();
   mulai();
