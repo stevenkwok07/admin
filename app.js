@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.0.0';
+const VERSI_WEB = '3.1.0';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -211,12 +211,7 @@ function renderWebs(){
     const t = ST.get(s.id) || {};
     return `<button class="chip${cfg.web === s.id ? ' act' : ''}${s.off ? ' busy' : ''}" data-web="${esc(s.id)}" title="${esc(s.origin)}${t.pesan ? ' · ' + esc(t.pesan) : ''}"><i class="${esc(t.st || '')}"></i>${esc(s.nama)}${s.off ? ' <small>off</small>' : t.st === 'ok' ? ` <small>${n(s.id)}</small>` : t.st ? ` <small>${esc(ST_LABEL[t.st] || '')}</small>` : ''}</button>`;
   }).join('') || '<span class="hint" style="margin:0">Belum ada web — klik ＋ Tambah web</span>';
-  const f = $('#c-web-filter'), lama = cfg.web || '';
-  f.innerHTML = '<option value="">Semua web</option>' + SITES.filter(s => !s.off).map(s => `<option value="${esc(s.id)}">${esc(s.nama)}</option>`).join('');
-  f.value = lama; if(f.value !== lama) cfg.web = '';
-  const rw = $('#rk-web'), lamaRw = rw.value;
-  rw.innerHTML = SITES.map(s => `<option value="${esc(s.id)}">${esc(s.nama)}</option>`).join('');
-  rw.value = lamaRw; if(!rw.value && SITES[0]) rw.value = SITES[0].id;
+  if(cfg.web && !SITES.some(s => s.id === cfg.web && !s.off)) cfg.web = '';
   $('#c-set-info').textContent = `${SITES.filter(s => !s.off).length} web aktif · ${SITES.filter(s => (ST.get(s.id) || {}).st === 'login').length} belum login`;
   if(!$('#c-web-body').contains(document.activeElement)){
     $('#c-web-body').innerHTML = SITES.map((s, i) => {
@@ -342,7 +337,6 @@ $('#c-int').addEventListener('change', e => {
 });
 $('#c-per').value = String(cfg.perPage);
 $('#c-per').addEventListener('change', e => { cfg.perPage = +e.target.value; saveCfg(); page = 1; render(); });
-$('#c-web-filter').addEventListener('change', e => { cfg.web = e.target.value; saveCfg(); page = 1; render(); });
 $('#c-pg').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if(!b || b.disabled) return; page = +b.dataset.p; render(); });
 // chip web: klik = filter web itu (klik lagi = semua web)
 $('#c-webs').addEventListener('click', e => { const b = e.target.closest('[data-web]'); if(!b) return; cfg.web = cfg.web === b.dataset.web ? '' : b.dataset.web; saveCfg(); page = 1; render(); });
@@ -527,7 +521,6 @@ async function rkJalan(key, act, arg){
         aksiSet(k, {busy:false, pesan:`✓ Ganti ${old.bankName} ${old.accNo} → ${label} ${no}`});
       } else aksiSet(k, {busy:false, pesan:`✓ ${label} ${no} ditambah`});
       toast('Selesai: ' + siapa + ' · ' + label + ' ' + no);
-      if(key.includes('|M')) setTimeout(() => { const q = $('#rk-q'); if(q && !$('#c-view-rek').hidden) q.focus(); }, 60);   // tab Rekening: kursor balik ke cari member
     }
   }catch(e){
     aksiSet(k, {busy:false, err:true, pesan:'✕ ' + e.message});
@@ -547,94 +540,93 @@ function rkKirimForm(key){
 
 
 // ==========================================================
-// 🏦 TAB REKENING MEMBER — pilih web, cari member, kelola rekening
+// 🏦 TAB REKENING MEMBER — panel CS Tools asli, buat web yang dipilih (chip web)
 // ==========================================================
-const RKM = {hasil: null, q: '', kartu: []};   // kartu: [{key, site, pid, user, info}]
-const RK_MAKS = 8;
-function rkStatus(t, err){ const e = $('#rk-st'); e.textContent = t || ''; e.style.color = err ? 'var(--bad)' : '#a5d6a7'; }
-function rkBuka(site, pid, user, info){
-  const key = site.id + '|M' + pid;
-  ANCHORS.set(key, {href: site.origin + '/member_details/' + encodeURIComponent(pid)});
-  if(!RKM.kartu.some(x => x.key === key)){
-    if(RKM.kartu.length >= RK_MAKS) RKM.kartu.pop();
-    RKM.kartu.unshift({key, site: site.id, pid, user, info: info || null});
-  }
-  RKM.hasil = null;
-  RKF.set(key, Object.assign({b:'', no:'', lama:''}, RKF.get(key) || {}));
-  muatDetail(site, pid, true);
-  render();
-  // kursor langsung ke kolom nomor rekening baru (siap tempel); kalau form belum kebuka, ditunggu
-  let n = 0; const fokus = () => { const el = [...$('#rk-cards').querySelectorAll('[data-f]')].find(x => x.dataset.f === 'rk-no|' + key); if(el){ el.focus(); el.scrollIntoView({block:'center', behavior:'smooth'}); } else if(n++ < 40) setTimeout(fokus, 100); };
-  setTimeout(fokus, 30);
-}
-function rkBukaRow(r){
-  const site = siteDari(r.site), pid = playerIdDari(r.key);
-  if(!site || !pid) return toast('Link member nggak kebaca');
-  bukaView('rek'); $('#rk-web').value = site.id;
-  rkBuka(site, pid, r.user, null);
-}
+const RKM = {kartu: []};
 function renderRek(){
-  const h = $('#rk-hasil');
-  h.innerHTML = !RKM.hasil ? '' : RKM.hasil.length ? `<div class="hint">Hasil cari "${esc(RKM.q)}" (${RKM.hasil.length}) — klik buat buka</div><div style="overflow-x:auto"><table><thead><tr><th>Username</th><th>Agent ID</th><th>Account Name</th><th>Bank</th><th>E-Wallet</th><th>Status</th></tr></thead><tbody>`
-      + RKM.hasil.map((x, i) => `<tr data-rki="${i}" style="cursor:pointer"><td><b>${esc(x.username)}</b></td><td>${esc(x.agent || '-')}</td><td>${esc(x.acc || '-')}</td><td>${esc(x.bank.join(', ') || '-')}</td><td>${esc(x.ew.join(', ') || '-')}</td><td>${esc(x.sts || '-')}</td></tr>`).join('') + '</tbody></table></div>'
-    : `<div class="empty">"${esc(RKM.q)}" nggak ketemu di Account Listing</div>`;
-  isiUlang($('#rk-cards'), RKM.kartu.map(k => {
-    const site = siteDari(k.site); if(!site) return '';
-    const m = DET.get(kunci(site.id, k.pid)) || {};
-    const r = {key: k.key, rek: '', user: k.user};
-    return `<div class="pnl rkcard"><div class="ph"><div><h3>${esc(k.user)} ${chipWeb(site.id)}</h3><small>Agent ID ${esc(m.agent || (k.info && k.info.agent) || '-')} · ID BO ${esc(k.pid)} · Account Name ${esc(m.nama || (k.info && k.info.acc) || '-')}</small></div><span class="grow"></span>
-      <button class="btn" data-rkre="${esc(k.key)}">⟳ Muat ulang</button><button class="btn" data-dmd="${esc(k.key)}">↗ Member details</button><button class="btn" data-rktutup="${esc(k.key)}">✕ Tutup</button></div>
-      ${htmlRekAksi(r, site, k.pid, m)}</div>`;
-  }).join(''));
-  urutTabel($('#rk-cards'));
+  const box = $('#rk-webs');
+  const html = SITES.filter(s => !s.off).map(s => `<button class="rkchip${s.id === CSW.id ? ' on' : ''}" data-rkweb="${esc(s.id)}" style="--w:${warnaWeb(s.id)}">${esc(s.nama)}</button>`).join('') || '<span class="hint" style="margin:0">Belum ada web</span>';
+  if(box.innerHTML !== html) box.innerHTML = html;
 }
-let rkCariJalan = false;
-async function rkCari(){
-  const site = siteDari($('#rk-web').value);
-  let q = $('#rk-q').value.trim();
-  if(!site){ rkStatus('Tambah web dulu', true); return; }
-  if(!q){ RKM.hasil = null; render(); return; }
-  if(rkCariJalan) return;
-  rkCariJalan = true;
-  const pilih = $('#rk-by').value, angkaSemua = /^[\d\s-]{6,}$/.test(q);
-  let mode = pilih === 'auto' ? (angkaSemua ? 'bank' : 'user') : pilih;
-  if(mode === 'bank') q = q.replace(/[\s-]/g, '');
-  rkStatus(`Nyari "${q}" di ${site.nama}…`);
-  $('#rk-cari').classList.add('busy');
-  try{
-    let hasil = await rkListing(site, q, mode);
-    if(!hasil.length && pilih === 'auto' && angkaSemua){ mode = 'user'; hasil = await rkListing(site, q, mode); }
-    const pas = mode === 'user' ? hasil.filter(x => x.username.toLowerCase() === q.toLowerCase()) : [];
-    RKM.q = (mode === 'bank' ? 'rek ' : '') + q + ' · ' + site.nama;
-    if(pas.length === 1 || hasil.length === 1){ const x = pas[0] || hasil[0]; rkStatus(''); $('#rk-q').value = ''; rkBuka(site, x.id, x.username, x); return; }
-    RKM.hasil = hasil; render();
-    rkStatus(hasil.length ? hasil.length + ' member cocok — klik salah satu' : 'nggak ketemu', !hasil.length);
-  }catch(e){ rkStatus('Gagal cari: ' + e.message, true); }
-  finally{ rkCariJalan = false; $('#rk-cari').classList.remove('busy'); }
+function rkStatus(t, err){ const e = $('#rk-st'); e.textContent = t || ''; e.style.color = err ? 'var(--bad)' : '#a5d6a7'; }
+const CSW = {id: '', siap: null};   // web yang panel CS Tools-nya lagi kepasang
+// fetch versi CS Tools: semua request ke BO web yang dipilih, lewat ekstensi
+function fetchWeb(site){
+  return async (url, o = {}) => {
+    const u = new URL(String(url), site.origin + '/');
+    if(u.origin !== site.origin) throw new Error('alamat di luar web ' + site.nama);
+    let body = o.body;
+    if(body instanceof FormData) body = new URLSearchParams([...body.entries()].map(([k, v]) => [k, String(v)])).toString();
+    else if(body instanceof URLSearchParams) body = body.toString();
+    const h = o.headers || {}, xhr = !!(h['X-Requested-With'] || h['x-requested-with']);
+    const d = await kirimExt({op:'bo', web:site.id, path:u.pathname + u.search, method:String(o.method || 'GET').toUpperCase(), body: body == null ? '' : String(body), xhr});
+    const res = {ok: d.status >= 200 && d.status < 300, status: d.status, url: d.url || u.href, redirected: /\/(login|signin)\b/i.test(d.url || ''),
+      headers: {get: () => null}, text: async () => d.text || '', json: async () => JSON.parse(d.text || 'null'), clone(){ return res; }};
+    return res;
+  };
 }
-$('#rk-cari').addEventListener('click', rkCari);
-$('#rk-q').addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing){ e.preventDefault(); rkCari(); } });
-$('#rk-hasil').addEventListener('click', e => { const tr = e.target.closest('tr[data-rki]'); if(!tr || !RKM.hasil) return; const x = RKM.hasil[+tr.dataset.rki], site = siteDari($('#rk-web').value); if(x && site) rkBuka(site, x.id, x.username, x); });
-// tombol & isian di kartu member (sama kayak di panel Detail)
-$('#rk-cards').addEventListener('click', async e => {
-  const g = sel => e.target.closest(sel); let b;
-  if((b = g('[data-urut]'))){ urutKlik(b); return; }
-  if((b = g('[data-rka]'))){ if(!b.disabled) rkJalan(b.dataset.key, b.dataset.rka, b.dataset.fid); return; }
-  if((b = g('[data-rkadd]'))){ rkKirimForm(b.dataset.rkadd); return; }
-  if((b = g('[data-cp]'))){ await salin(b.dataset.cp); toast('Nomor tercopy: ' + b.dataset.cp); return; }
-  if((b = g('[data-dmd]'))){ const m = ANCHORS.get(b.dataset.dmd); if(m && m.href) window.open(m.href, '_blank'); return; }
-  if((b = g('[data-rkre]'))){ const k = RKM.kartu.find(x => x.key === b.dataset.rkre), site = k && siteDari(k.site); if(site) muatDetail(site, k.pid, true); return; }
-  if((b = g('[data-rktutup]'))){ RKM.kartu = RKM.kartu.filter(x => x.key !== b.dataset.rktutup); render(); }
-});
-$('#rk-cards').addEventListener('change', e => { const t = e.target; if(t.dataset.rkf){ const f = RKF.get(t.dataset.key) || {b:'', no:'', lama:''}; f[t.dataset.rkf] = t.value; RKF.set(t.dataset.key, f); } });
-$('#rk-cards').addEventListener('input', e => { const t = e.target; if(t.dataset.rkf === 'no'){ const f = RKF.get(t.dataset.key) || {b:'', no:'', lama:''}; f.no = t.value; RKF.set(t.dataset.key, f); } });
-$('#rk-cards').addEventListener('keydown', e => { if(e.key === 'Enter' && e.target.dataset.rkf === 'no'){ e.preventDefault(); rkKirimForm(e.target.dataset.key); } });
+async function csPasang(siteId, paksa){
+  const site = siteDari(siteId) || SITES.find(s => !s.off);
+  if(!site){ $('#rk-cs').innerHTML = '<div class="pnl"><div class="empty">Tambah web dulu di ⚙ Pengaturan web</div></div>'; return null; }
+  if(!paksa && CSW.id === site.id && CSW.siap) return CSW.siap;
+  CSW.id = site.id; renderRek();
+  CSW.siap = (async () => {
+    rkStatus('Membuka panel ' + site.nama + '…');
+    document.querySelectorAll('#csToolsBox, #member_search_form_wdc').forEach(x => x.remove());
+    $('#rk-cs').innerHTML = '<div class="pnl"><div class="empty">Membuka panel CS Tools ' + esc(site.nama) + '…</div></div>';
+    // form cari member + token dari halaman Account Listing web itu (dipakai CS Tools)
+    const r = await req(site, '/account_listing'); cekRes(r);
+    const doc = htmlDoc(await r.text());
+    const tokB = (doc.querySelector('meta[name="csrf-token"]') || {}).content;
+    if(!tokB || halLogin(doc)) throw new Error('sesi BO habis — login BO ' + site.nama + ' dulu');
+    let m = document.querySelector('meta[name="csrf-token"]');
+    if(!m){ m = document.createElement('meta'); m.name = 'csrf-token'; document.head.appendChild(m); }
+    m.content = tokB;
+    const f = doc.getElementById('member_search_form');
+    if(f){
+      const w = document.createElement('div'); w.id = 'member_search_form_wdc'; w.hidden = true;
+      const f2 = document.importNode(f, true); f2.setAttribute('action', new URL(f.getAttribute('action') || '/account_listing', site.origin + '/').href);
+      f2.querySelectorAll('script').forEach(x => x.remove());
+      w.appendChild(f2); document.body.appendChild(w);
+    }
+    if(CSW.id !== site.id) return null;
+    window.csMount({
+      nama: site.nama,
+      location: {origin: site.origin, hostname: new URL(site.origin).hostname, pathname: '/account_listing', search: '', href: site.origin + '/account_listing'},
+      fetch: fetchWeb(site),
+      rename: (pid, nama) => {
+        const el = document.querySelector(`#csToolsBox .rk-card[data-player-id="${CSS.escape(String(pid))}"] .rk-username`);
+        return rkGantiNama(site, String(pid), nama, el ? el.textContent.trim() : '');
+      }
+    });
+    const box = document.getElementById('csToolsBox');
+    if(!box) throw new Error('panel CS Tools nggak kebuka');
+    $('#rk-cs').innerHTML = ''; $('#rk-cs').appendChild(box);
+    rkStatus('');
+    return box;
+  })();
+  CSW.siap.catch(e => { rkStatus(e.message, true); $('#rk-cs').innerHTML = `<div class="pnl"><div class="empty" style="color:var(--bad)">${esc(e.message)}</div></div>`; CSW.siap = null; });
+  return CSW.siap;
+}
+const fokusCari = () => { const b = document.getElementById('csToolsBox'); const x = b && (b.querySelector('.cs-paste-input') || b.querySelector('.account-search')); if(x) x.focus(); };
+// buka tab Rekening Member di web itu + langsung cari username-nya
+async function csCari(siteId, q){
+  bukaView('rek');
+  const box = await csPasang(siteId).catch(() => null);
+  if(!box || !q) return;
+  const u = box.querySelector('.account-search-username'), a = box.querySelector('.account-search');
+  if(u){ u.value = q; if(a) a.value = ''; } else if(a) a.value = q;
+  box.querySelector('.search-btn').click();
+}
+function rkBukaRow(r){ csCari(r.site, r.user); }
+$('#rk-webs').addEventListener('click', async e => { const b = e.target.closest('[data-rkweb]'); if(!b) return; await csPasang(b.dataset.rkweb).catch(() => {}); fokusCari(); });
+$('#rk-reload').addEventListener('click', async () => { await csPasang(CSW.id, true).catch(() => {}); fokusCari(); });
 
 function bukaView(v){
   root.querySelectorAll('.tab').forEach(t => t.classList.toggle('act', t.dataset.view === v));
   $('#c-view-wd').hidden = v !== 'wd';
   $('#c-view-rek').hidden = v !== 'rek';
-  if(v === 'rek') setTimeout(() => $('#rk-q').focus(), 30);
+  if(v === 'rek'){ renderRek(); csPasang(CSW.id).then(fokusCari, () => {}); }
 }
 root.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => bukaView(t.dataset.view)));
 

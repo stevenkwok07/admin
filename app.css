@@ -178,3 +178,14 @@ html,body{margin:0;background:#03060f}
 #wdc-root th[data-msort]:hover,#det-modal th[data-urut]:hover,#wdc-root th[data-urut]:hover{color:#fff}
 #wdc-root th[data-arah]:not([data-arah=""]):after,#det-modal th[data-arah]:not([data-arah=""]):after{content:" " attr(data-arah);color:var(--c1)}
 #wdc-toast{position:fixed;right:20px;bottom:20px;z-index:60;background:#08112a;color:#fff;border:1px solid #22d3ee;border-radius:10px;padding:10px 14px;font:600 14px Rajdhani,"Segoe UI",sans-serif;display:none;box-shadow:0 0 18px -4px rgba(34,211,238,.8)}
+
+/* tab Rekening Member: panel CS Tools asli di dalam halaman */
+#wdc-root .rkweb{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#wdc-root .rkweb-l{font:800 11px Orbitron,sans-serif;letter-spacing:.08em;color:var(--c1);margin-right:4px}
+#wdc-root #rk-webs{display:flex;gap:6px;flex-wrap:wrap}
+#wdc-root .rkchip{cursor:pointer;border:1.5px solid var(--w,#60a5fa);color:var(--w,#60a5fa);background:transparent;border-radius:999px;padding:4px 14px;font:700 13px Rajdhani,"Segoe UI",sans-serif;letter-spacing:.03em;transition:background .12s,color .12s,box-shadow .12s}
+#wdc-root .rkchip:hover{box-shadow:0 0 10px -2px var(--w,#60a5fa)}
+#wdc-root .rkchip.on{background:var(--w,#60a5fa);color:#03060f;box-shadow:0 0 14px -2px var(--w,#60a5fa)}
+#rk-cs #csToolsBox{position:relative!important;inset:auto!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important;width:100%!important;height:auto!important;max-width:none!important;max-height:none!important;z-index:1!important;display:flex!important;margin:0 0 12px;box-shadow:none!important}
+#rk-cs #csToolsBox .close-btn,#rk-cs #csToolsBox .resize-handle{display:none!important}
+#rk-cs #csToolsBox .header{cursor:default!important}

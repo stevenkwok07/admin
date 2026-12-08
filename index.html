@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=3.0.0">
+<link rel="stylesheet" href="app.css?v=3.1.0">
 </head>
 <body>
 <div id="wdc-root">
@@ -85,7 +85,7 @@
 <div class="pnl">
   <div class="ph"><h3>◷ WD Pending ≥ 2 juta <span style="color:var(--bad)" id="c-n">(0)</span> <span style="color:#fff">· Total Rp <span id="c-tot">0</span></span></h3><span class="grow"></span><small>Terakhir: <span id="c-last">-</span></small></div>
   <div class="legend"><span id="c-leg-b"></span><span class="grow"></span>
-    <select id="c-web-filter" title="Tampilkan web"></select></div>
+    <small style="color:var(--mu)">Klik chip web di atas buat nampilin web itu aja</small></div>
   <div style="overflow-x:auto"><table class="utama"><thead><tr><th data-msort="waktu">Waktu</th><th data-msort="user">Username</th><th>Metode</th><th>No. Rekening</th><th data-msort="nominal" style="text-align:right">Nominal</th><th data-msort="wl">Status <small title="urut berdasarkan TOTAL win/lose">(W/L)</small></th><th data-msort="web">Web</th></tr></thead><tbody id="c-body"></tbody></table></div>
   <div class="pg"><span>Tampilkan</span><select id="c-per"><option>10</option><option>25</option><option>50</option></select><span class="grow"></span><span id="c-pg"></span></div>
   <div class="hint">Cuma WD <b style="color:var(--c3)">Rp 2.000.000 ke atas</b> yang diambil dari BO (biar ringan). Tiap baris otomatis nampilin win/lose per betting type & provider + TOTAL + TO (Game Statement WIB, kemarin–hari ini). Klik <b>▸ Detail</b> buat info member, rekening (bisa langsung diubah), Game Statement & Turn Over lengkap. Kolom <b>Web</b> = asal WD-nya.</div>
@@ -97,17 +97,11 @@
 </div>
 
 <div id="c-view-rek" hidden>
-<div class="pnl">
-  <div class="ph"><div><h3>🏦 Rekening Member</h3><small>Pilih web, cari member (username / nomor rekening), terus nonaktifin / aktifin / hapus / tambah / ganti rekening.</small></div><span class="grow"></span><span class="rst" id="rk-st"></span></div>
-  <div class="rsearch">
-    <select id="rk-web" title="Web"></select>
-    <select id="rk-by" title="Cari berdasarkan"><option value="auto">Auto</option><option value="user">Username</option><option value="bank">No. Rekening</option></select>
-    <input class="txt" id="rk-q" placeholder="Username atau nomor rekening bank / e-wallet… (Enter)" autocomplete="off">
-    <button class="btn go" id="rk-cari">🔍 Cari</button>
-  </div>
-  <div id="rk-hasil"></div>
+<div class="pnl" style="padding:12px 14px">
+  <div class="rkweb"><span class="rkweb-l">Web</span><span id="rk-webs"></span><span class="grow"></span><span class="rst" id="rk-st"></span><button class="btn" id="rk-reload" title="Muat ulang panel web ini">⟳</button></div>
 </div>
-<div id="rk-cards"></div>
+<div id="rk-cs"></div>
+<div id="rk-cards" hidden></div>
 </div>
 
 </div>
@@ -117,7 +111,8 @@
 </div>
 <div id="wdc-toast"></div>
 
-<script src="net.js?v=3.0.0"></script>
-<script src="app.js?v=3.0.0"></script>
+<script src="net.js?v=3.1.0"></script>
+<script src="cs-panel.js?v=3.1.0"></script>
+<script src="app.js?v=3.1.0"></script>
 </body>
 </html>

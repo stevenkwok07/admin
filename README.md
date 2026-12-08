@@ -23,7 +23,7 @@ Folder `ext` jangan dihapus atau dipindah setelah dipasang.
    - *🍪 Cookie tempel*: BO login di profile lain. Di profile itu: buka BO → F12 → Network → klik request apa aja ke BO → Request Headers → copy isi **Cookie**, tempel di sini. Jangan Logout di profile itu (cookie ikut mati).
 3. **💾 Simpan**. Chip web: hijau = kebaca, merah = belum login / error.
 4. WD muncul otomatis (auto refresh). Klik judul kolom buat urutin. **▸ Detail** = popup; di popup klik judul kolom tabel (Win/Lose, Turnover, dll) buat urutin terbesar ↔ terkecil. Esc / klik luar = tutup.
-5. **Rekening Member**: kursor langsung di kolom cari; member kebuka → kursor langsung di kolom nomor rekening baru (tinggal tempel).
+5. **Rekening Member**: klik chip web → panel CS Tools asli web itu (tempel pesan staff, cari member, ganti nama, daftar rekening, tambah rekening). Kursor langsung di kotak tempel pesan.
 
 Cookie disimpan di ekstensi (PC itu aja), nggak di web dan nggak di repo. Web cuma bisa baca halaman BO yang dipakai WD Checker + ubah rekening member (daftar halaman di `ext/background.js`).
 
@@ -38,6 +38,7 @@ Cookie disimpan di ekstensi (PC itu aja), nggak di web dan nggak di repo. Web cu
 |---|---|
 | `net.js` | akses BO lewat ekstensi + baca WD, Game Statement, Turn Over, rekening, Account Listing |
 | `app.js`, `app.css`, `index.html` | tampilan |
+| `cs-panel.js` | panel CS Tools buat tab Rekening Member (dibuat otomatis dari `userscript/` oleh `tools/build.js`) |
 | `ext/` | ekstensi (ID tetap `mpopnpmfckpbocgfbmahnknnphnedkdp`): jembatan web + CS Tools di halaman BO |
 | `userscript/` | sumber CS Tools (juga bisa dipasang di Tampermonkey) |
 

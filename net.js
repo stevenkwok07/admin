@@ -39,7 +39,7 @@ const chipWeb = id => { const s = siteDari(id); return `<span class="bd web" sty
 
 // ---------- ekstensi Jembatan ----------
 const EXT_ID = 'mpopnpmfckpbocgfbmahnknnphnedkdp';
-const VERSI_EXT_MIN = '3.0.0';
+const VERSI_EXT_MIN = '3.1.0';
 const HDR_POST = {'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'};
 function kirim1(pesan){
   return new Promise((res, rej) => {
@@ -659,7 +659,8 @@ function rkParseListing(doc){
   return out;
 }
 // mode: 'user' (username) / 'bank' (nomor rekening bank / e-wallet)
-async function rkListing(site, q, mode){
+async function rkListing(site, q, mode){ return rkParseListing(await rkListingDoc(site, q, mode)); }
+async function rkListingDoc(site, q, mode){
   const fld = mode === 'bank' ? 'user_account_number' : 'user_name';
   for(let coba = 0; coba < 2; coba++){
     const f = await rkFormListing(site);
@@ -679,7 +680,29 @@ async function rkListing(site, q, mode){
     cekRes(r);
     const doc = htmlDoc(await r.text());
     if(halLogin(doc)) throw new Error('sesi BO habis');
-    return rkParseListing(doc);
+    return doc;
   }
   throw new Error('search Account Listing gagal, coba lagi');
+}
+// Ganti nama (Account Name) = request yang sama dengan tombol Edit -> Save di tabel Account Listing BO.
+// Isian lain diambil dari baris member itu (nggak diubah). Dicek ulang sesudahnya.
+async function rkGantiNama(site, pid, nama, user){
+  const norm = t => String(t || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if(!user) throw new Error('username member nggak kebaca, klik Cari lagi');
+  const doc = await rkListingDoc(site, user, 'user');
+  if(!doc.getElementById('uname_' + pid)) throw new Error('member nggak ketemu di Account Listing');
+  const disp = doc.getElementById('firstname_' + pid + '_display');
+  if(disp && norm(disp.textContent) === norm(nama)) return {same:true, confirmed:true, panelErr:''};
+  const v = id => { const e = doc.getElementById(id); if(!e) return ''; if(e.tagName === 'SELECT'){ const o = [...e.options].find(x => x.selected) || e.options[0]; return o ? o.value : ''; } return e.value || ''; };
+  const fa = doc.querySelector('._2fa_' + CSS.escape(pid));
+  const f = {ref_id:v('refid_' + pid), firstname:nama, lastname:v('lastname_' + pid), lock:v('lock_' + pid), suspend:v('suspend_' + pid), status:v('status_' + pid),
+    password:'', selected_social_handle:v('social_handles_' + pid), selected_social_handle_val:v('social_input_' + pid), pin:'', subscription:v('subscription_' + pid), _2fa: fa ? (fa.value || '') : '', reason:''};
+  const r = await kirim(site, '/_account_listing/' + encodeURIComponent(pid), f);
+  cekRes(r);
+  let d = null; try{ d = JSON.parse(await r.text()); }catch(e){}
+  if(d && d.status === 'f') return {same:false, confirmed:false, panelErr:String(d.message || 'ditolak').slice(0, 80)};
+  if(d && d.form_validation) return {same:false, confirmed:false, panelErr:Object.values(d.errors || {}).flat().join(', ').slice(0, 80) || 'isian ditolak'};
+  const cek = await rkListingDoc(site, user, 'user').catch(() => null);
+  const d2 = cek && cek.getElementById('firstname_' + pid + '_display');
+  return {same:false, confirmed: !!d2 && norm(d2.textContent) === norm(nama), panelErr:''};
 }
