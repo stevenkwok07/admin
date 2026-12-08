@@ -39,7 +39,7 @@ const chipWeb = id => { const s = siteDari(id); return `<span class="bd web" sty
 
 // ---------- ekstensi Jembatan ----------
 const EXT_ID = 'mpopnpmfckpbocgfbmahnknnphnedkdp';
-const VERSI_EXT_MIN = '3.1.0';
+const VERSI_EXT_MIN = '3.1.1';
 const HDR_POST = {'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'};
 function kirim1(pesan){
   return new Promise((res, rej) => {
@@ -694,13 +694,19 @@ async function rkGantiNama(site, pid, nama, user){
   const disp = doc.getElementById('firstname_' + pid + '_display');
   if(disp && norm(disp.textContent) === norm(nama)) return {same:true, confirmed:true, panelErr:''};
   const v = id => { const e = doc.getElementById(id); if(!e) return ''; if(e.tagName === 'SELECT'){ const o = [...e.options].find(x => x.selected) || e.options[0]; return o ? o.value : ''; } return e.value || ''; };
-  const fa = doc.querySelector('._2fa_' + CSS.escape(pid));
-  const f = {ref_id:v('refid_' + pid), firstname:nama, lastname:v('lastname_' + pid), lock:v('lock_' + pid), suspend:v('suspend_' + pid), status:v('status_' + pid),
-    password:'', selected_social_handle:v('social_handles_' + pid), selected_social_handle_val:v('social_input_' + pid), pin:'', subscription:v('subscription_' + pid), _2fa: fa ? (fa.value || '') : '', reason:''};
-  const r = await kirim(site, '/_account_listing/' + encodeURIComponent(pid), f);
+  const fa = doc.querySelector('._2fa_' + CSS.escape(pid)), _2fa = fa ? (fa.value || '') : '';
+  // UG: POST /_account_listing/<id> (jawaban status 's' / 'f') · GIGA: POST /update_account_listing (jawaban status 200)
+  const ug = site.jenis === 'ug';
+  const f = ug
+    ? {ref_id:v('refid_' + pid), firstname:nama, lastname:v('lastname_' + pid), lock:v('lock_' + pid), suspend:v('suspend_' + pid), status:v('status_' + pid),
+       password:'', selected_social_handle:v('social_handles_' + pid), selected_social_handle_val:v('social_input_' + pid), pin:'', subscription:v('subscription_' + pid), _2fa, reason:''}
+    : {player_id:pid, firstname:nama, ref_id:v('ref_id_' + pid), lastname:v('lastname_' + pid), lock:v('lock_' + pid), suspend:v('suspend_' + pid), status:v('status_' + pid),
+       password:'', selected_social_handle_val:v('social_input_' + pid), pin:'', is_email_subscription:v('is_email_subscription_' + pid), _2fa, reason:''};
+  const r = await kirim(site, ug ? '/_account_listing/' + encodeURIComponent(pid) : '/update_account_listing', f);
   cekRes(r);
   let d = null; try{ d = JSON.parse(await r.text()); }catch(e){}
-  if(d && d.status === 'f') return {same:false, confirmed:false, panelErr:String(d.message || 'ditolak').slice(0, 80)};
+  if(d && (d.status === 'f' || d.status === false || d.status === 0 || (typeof d.status === 'number' && d.status !== 200)))
+    return {same:false, confirmed:false, panelErr:String(d.message || d.msg || 'ditolak').slice(0, 80)};
   if(d && d.form_validation) return {same:false, confirmed:false, panelErr:Object.values(d.errors || {}).flat().join(', ').slice(0, 80) || 'isian ditolak'};
   const cek = await rkListingDoc(site, user, 'user').catch(() => null);
   const d2 = cek && cek.getElementById('firstname_' + pid + '_display');

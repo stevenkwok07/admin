@@ -52,7 +52,8 @@ const BOLEH = [
   /^\/member_details\/(details|bank_listing)\/[\w-]+$/, /^\/member_details\/bank_listing$/,
   /^\/member_details\/(edit_bank|delete_bank)\/[\w-]+$/, /^\/member_details\/delete_bank$/,
   /^\/add_bank_listing(\/[\w-]+)?$/, /^\/add_new_bank$/, /^\/check_edit_acc$/,       // rekening member
-  /^\/account_listing$/, /^\/_account_listing\/[\w-]+$/                            // cari member + ganti nama
+  /^\/account_listing(\/[\w-]+)?$/,                                                // cari member (UG: /account_listing/<ID agent>)
+  /^\/_account_listing\/[\w-]+$/, /^\/update_account_listing$/                    // ganti nama (UG / GIGA)
 ];
 
 async function proses(m) {
