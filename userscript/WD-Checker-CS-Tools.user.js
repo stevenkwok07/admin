@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         WD Checker + CS Tools
 // @namespace    http://tampermonkey.net/
-// @version      2.1.0
-// @description  Satu script: WD Checker (cek WD pending + win/lose + panel Detail dengan kelola rekening, Adjust Bulk Ctrl+D) di Instant Transaction, plus CS Tools (Account Manager, Deposit satuan, Bulk saldo, QRISHOKI, Rekening Checker, ShopeePay) di Account Listing / Admin Deposit / Admin Withdrawal.
+// @version      2.2.0
+// @description  Satu script: WD Checker multi web (cek WD pending semua web jadi satu + win/lose + panel Detail dengan kelola rekening, Adjust Bulk Ctrl+D) di Instant Transaction, plus CS Tools (Account Manager, Deposit satuan, Bulk saldo, QRISHOKI, Rekening Checker, ShopeePay) di Account Listing / Admin Deposit / Admin Withdrawal.
 // @author       You
 // @include      *
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=ug-admin4.com
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
+// @connect      *
 // ==/UserScript==
 (async function () {
 "use strict";
@@ -50,12 +52,12 @@ async function wdcGate() {
         back.id = "wdcLoginBack";
         back.innerHTML = `<style>
 #wdcLoginBack{position:fixed;right:18px;bottom:18px;z-index:2147483646;font:13px/1.4 "Segoe UI",system-ui,sans-serif}
-#wdcLoginBack form{width:250px;background:#1a1640;color:#fff;border:1px solid #6d28d9;border-radius:12px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#wdcLoginBack form{width:250px;background:#08112a;color:#fff;border:1px solid #22d3ee;border-radius:12px;padding:14px;box-shadow:0 0 24px -4px rgba(34,211,238,.6)}
 #wdcLoginBack b{display:block;font-size:14px;margin-bottom:8px}
-#wdcLoginBack input{width:100%;box-sizing:border-box;margin:0 0 8px;padding:7px 9px;border-radius:8px;border:1px solid #4c3fa0;background:#0f0d22;color:#fff;outline:none}
-#wdcLoginBack button{width:100%;padding:8px;border:0;border-radius:8px;background:#7c3aed;color:#fff;font-weight:700;cursor:pointer}
+#wdcLoginBack input{width:100%;box-sizing:border-box;margin:0 0 8px;padding:7px 9px;border-radius:8px;border:1px solid #1e3f8a;background:#050b1d;color:#fff;outline:none}
+#wdcLoginBack button{width:100%;padding:8px;border:0;border-radius:8px;background:linear-gradient(90deg,#0891b2,#2563eb);color:#fff;font-weight:700;cursor:pointer}
 #wdcLoginBack .e{color:#f87171;min-height:16px;font-size:12px;margin-bottom:6px}
-#wdcLoginBack .x{position:absolute;right:10px;top:8px;cursor:pointer;color:#a9a5d1}
+#wdcLoginBack .x{position:absolute;right:10px;top:8px;cursor:pointer;color:#8aa4d6}
 </style><form autocomplete="off"><span class="x" title="Tutup">✕</span><b>🔒 WD Checker + CS Tools</b>
 <input name="uid" placeholder="ID" autocomplete="off"><input name="pw" type="password" placeholder="Password" autocomplete="off">
 <div class="e"></div><button type="submit">Login</button></form>`;
@@ -76,6 +78,9 @@ async function wdcGate() {
     });
 }
 if (!(await wdcGate())) return;
+
+// Objek halaman asli (jQuery, variabel BO). Di Tampermonkey dengan @grant, window = sandbox.
+const PW = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;   // eslint-disable-line no-undef
 
 const CS = {
     // Ganti true kalau lagi debug: error yang biasanya diem bakal muncul di console (F12).
@@ -2530,6 +2535,35 @@ ${isAccountPage ? `
                 if (e.key === "Enter") searchBtn.click();
             });
         }
+
+        // ---- Disambung ke WD Checker (tab Rekening Member / tombol CS Tools di panel Detail) ----
+        // ?wdc_embed=1 : halaman ini dibuka di dalam WD Checker -> yang kelihatan cuma panel CS Tools
+        // pesan {wdcCari, tipe} dari WD Checker (cuma dari halaman induknya) -> langsung cari member
+        (function wdcSambungan() {
+            const q = new URLSearchParams(location.search);
+            const cari = (v, tipe) => {
+                const rek = tipe === "rekening";
+                searchInput.value = rek ? v : (searchUsernameInput ? "" : v);
+                if (searchUsernameInput) searchUsernameInput.value = rek ? "" : v;
+                searchBtn.click();
+            };
+            if (q.has("wdc_embed") && window.top !== window.self) {
+                const st = document.createElement("style");
+                st.textContent = `html,body{overflow:hidden!important;background:#03060f!important}
+body>*:not(#csToolsBox):not(#rkToastContainer):not([class*="toast" i]):not([class*="swal" i]){visibility:hidden!important}
+#csToolsBox{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;border-radius:0!important;display:flex!important}
+#csToolsBox .close-btn{display:none!important}`;
+                document.head.appendChild(st);
+                window.addEventListener("message", (e) => {
+                    const d = e.data;
+                    if (e.source !== window.parent || !d || typeof d.wdcCari !== "string" || !d.id) return;
+                    try { e.source.postMessage({ wdcAck: d.id }, e.origin); } catch (err) { CS.log(err); }
+                    if (wdcSambungan.terakhir === d.id) return;
+                    wdcSambungan.terakhir = d.id;
+                    cari(d.wdcCari, d.tipe);
+                });
+            }
+        })();
 
         // ---- Kotak tempel pesan staff ----
         const pasteInput = box.querySelector(".cs-paste-input");
@@ -5136,9 +5170,9 @@ ${isAccountPage ? `
     function getAllInstantRows() {
         let nodes = [];
         try {
-            if (window.jQuery && jQuery.fn && jQuery.fn.dataTable) {
+            if (PW.jQuery && PW.jQuery.fn && PW.jQuery.fn.dataTable) {
                 const tables = document.querySelectorAll("table.instantTable, table.dataTable, table.instant");
-                for (const t of tables) { if (jQuery.fn.dataTable.isDataTable(t)) nodes = nodes.concat(jQuery(t).DataTable().rows().nodes().toArray()); }
+                for (const t of tables) { if (PW.jQuery.fn.dataTable.isDataTable(t)) nodes = nodes.concat(PW.jQuery(t).DataTable().rows().nodes().toArray()); }
             }
         } catch (e) { CS.log(e); }
         if (!nodes.length) nodes = Array.from(document.querySelectorAll("tbody tr"));
@@ -6334,15 +6368,15 @@ html body .bs-panel.bs-add.bs-qris{--accent:#7c3aed;--accent2:#c4b5fd;--accentH:
 
 
 // ============================================================================
-// WD CHECKER (dulu script terpisah) — cuma jalan di Instant Transaction.
-// Pakai CS.rk dari CS Tools di atas buat kelola rekening dari panel Detail.
+// WD CHECKER MULTI WEB — cuma jalan di Instant Transaction.
+// Web lain dibaca lewat extension (bridge.js -> background.js) atau GM_xmlhttpRequest (Tampermonkey).
 // ============================================================================
 (() => {
 'use strict';
 if (window.top !== window.self) return;
 if (!/instant_?transaction/i.test(location.href)) return;   // WD Checker cuma di halaman Instant Transaction
 
-const VERSI = '2.1.0';
+const VERSI = '2.2.0';
 const BATAS = 2000000;                      // WD >= ini = baris biru + dicek member detail-nya
 const WARNA_DEFAULT = 'rgb(214, 216, 219)'; // warna baris pending di tabel BO
 const WL_TTL_MS = 60 * 1000;                // cache Game Statement 1 menit per member
@@ -6356,7 +6390,7 @@ const GATEWAYS = [
 ];
 
 // ===== SETTINGS =====
-const cfg = { interval: 10, perPage: 10, only: false, autoTutup: true };
+const cfg = { interval: 10, perPage: 10, only: false, autoTutup: true, web: '' };
 try{
   const s = JSON.parse(localStorage.getItem(KEY_CFG) || 'null');
   if(s){
@@ -6364,37 +6398,139 @@ try{
     if([10,25,50].includes(s.perPage)) cfg.perPage = s.perPage;
     cfg.only = !!s.only;
     if(typeof s.autoTutup === 'boolean') cfg.autoTutup = s.autoTutup;
+    if(typeof s.web === 'string') cfg.web = s.web;
   }
 }catch(e){}
 cfg.interval = 5;   // v1.6.3: interval dipaksa 5 detik (nilai tersimpan diabaikan)
 const saveCfg = () => { try{ localStorage.setItem(KEY_CFG, JSON.stringify(cfg)); }catch(e){} };
 
+
 // ===== HELPER =====
 const $ = s => document.querySelector('#wdc-root ' + s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const absUrl = u => new URL(u, location.href).href;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const csrf = () => (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
 const pad = n => String(n).padStart(2, '0');
 const jam = d => pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 const formatRibuan = v => String(v).replace(/[^0-9]/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const angka = s => { const n = parseFloat(String(s).replace(/,/g, '')); return isNaN(n) ? null : n; };
+const absUrl = u => new URL(u, location.href).href;
+const htmlDoc = t => new DOMParser().parseFromString(t, 'text/html');
 async function salin(t){
   try{ await navigator.clipboard.writeText(t); }
   catch(e){ const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
 }
 
-// ===== BACA TABEL BO =====
-const ANCHORS = new Map(); // key -> {href, el}
-function cariTabel(){
-  const t = [...document.querySelectorAll('table')].filter(x => !x.closest('#wdc-root'));
+// ==========================================================
+// 🌐 MULTI WEB (v2.2.0)
+// Daftar web disimpan di browser (per web tempat dashboard dibuka). Web tempat dashboard dibuka selalu ikut.
+// Web lain diambil di belakang layar pakai login yang ada di Chrome profile ini:
+//   - extension  : lewat background extension (bridge.js -> background.js)
+//   - Tampermonkey: lewat GM_xmlhttpRequest
+// ==========================================================
+const KEY_SITES = 'wdc_sites_v1';
+const jenisSitus = host => /(^|\.)ug[a-z0-9]*-admin/i.test(host) ? 'ug' : 'giga';
+function namaLokal(){
+  const img = document.querySelector('.navbar-brand img, a.logo img, .logo img, img.logo, .navbar img[src*="logo" i]');
+  const alt = img && (img.alt || '').trim();
+  return (alt || location.hostname.replace(/^www\./, '').split('.')[0]).toUpperCase().slice(0, 20);
+}
+let SITES = [];
+function muatSites(){
+  let s = [];
+  try{ s = JSON.parse(localStorage.getItem(KEY_SITES) || '[]') || []; }catch(e){ s = []; }
+  s = s.filter(x => x && /^https?:\/\/[^/]+$/.test(x.origin || ''));
+  if(!s.some(x => x.origin === location.origin)) s.unshift({origin: location.origin, nama: namaLokal()});
+  const seen = new Set();
+  SITES = s.filter(x => !seen.has(x.origin) && seen.add(x.origin)).map(x => ({
+    id: x.origin, origin: x.origin, nama: String(x.nama || new URL(x.origin).hostname).toUpperCase().slice(0, 20), off: !!x.off,
+    lokal: x.origin === location.origin, jenis: jenisSitus(new URL(x.origin).hostname)
+  }));
+}
+function simpanSites(){ try{ localStorage.setItem(KEY_SITES, JSON.stringify(SITES.map(x => ({origin:x.origin, nama:x.nama, off:x.off})))); }catch(e){} }
+const siteDari = id => SITES.find(x => x.id === id) || null;
+const ST = new Map();   // site.id -> {st:'load'|'ok'|'login'|'err', pesan, n, t}
+const WARNA_WEB = ['#a78bfa','#60a5fa','#34d399','#fbbf24','#f472b6','#22d3ee','#fb923c','#a3e635','#f87171','#c084fc','#2dd4bf','#facc15','#38bdf8','#e879f9','#4ade80'];
+const warnaWeb = id => WARNA_WEB[Math.max(0, SITES.findIndex(x => x.id === id)) % WARNA_WEB.length];
+const chipWeb = id => { const s = siteDari(id); return `<span class="bd web" style="color:${warnaWeb(id)};border-color:${warnaWeb(id)}55">${esc(s ? s.nama : id)}</span>`; };
+muatSites();
+
+// ---------- request ke web mana pun ----------
+const HDR_POST = {'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'};
+let reqSeq = 0;
+const reqTunggu = new Map();
+window.addEventListener('message', e => {
+  if(e.source !== window || !e.data || !e.data.wdcRes) return;
+  const f = reqTunggu.get(e.data.wdcRes); if(f){ reqTunggu.delete(e.data.wdcRes); f(e.data); }
+});
+const pakaiExt = () => document.documentElement.getAttribute('data-wdc-ext') === '1';
+function viaBridge(url, o){
+  return new Promise((ok, gagal) => {
+    const id = 'r' + (++reqSeq) + '_' + Math.random().toString(36).slice(2);
+    const t = setTimeout(() => { reqTunggu.delete(id); gagal(new Error('web nggak jawab (timeout)')); }, 25000);
+    reqTunggu.set(id, d => { clearTimeout(t); d.err ? gagal(new Error(d.err)) : ok(d); });
+    window.postMessage({wdcReq:id, url, method:o.method || 'GET', headers:o.headers || {}, body:o.body || null}, location.origin);
+  });
+}
+function viaGM(url, o){
+  return new Promise((ok, gagal) => GM_xmlhttpRequest({   // eslint-disable-line no-undef
+    method:o.method || 'GET', url, headers:o.headers || {}, data:o.body || undefined, anonymous:false, timeout:25000,
+    onload:r => ok({status:r.status, url:r.finalUrl || url, text:r.responseText}),
+    onerror:() => gagal(new Error('request ke web gagal')), ontimeout:() => gagal(new Error('timeout'))
+  }));
+}
+async function req(site, path, o = {}){
+  const url = new URL(path, site.origin + '/').href;
+  if(site.lokal) return fetch(url, {method:o.method || 'GET', credentials:'include', headers:o.headers, body:o.body || undefined, cache:'no-store'});
+  let d;
+  if(pakaiExt()) d = await viaBridge(url, o);
+  else if(typeof GM_xmlhttpRequest === 'function') d = await viaGM(url, o);   // eslint-disable-line no-undef
+  else throw new Error('buat web lain butuh extension WD Checker (atau Tampermonkey)');
+  const fin = d.url || url;
+  return {ok: d.status >= 200 && d.status < 300, status: d.status, url: fin, redirected: fin.split('#')[0] !== url.split('#')[0], text: async () => d.text || ''};
+}
+function cekRes(res){
+  if(res.redirected && /login|signin/i.test(res.url)) throw new Error('sesi BO habis');
+  if(res.status === 401) throw new Error('sesi BO habis');
+  if(!res.ok) throw new Error('HTTP ' + res.status);
+}
+const halLogin = doc => !!doc.querySelector('input[type=password]') && !doc.querySelector('#searchtransaction, #member_search_form, .navbar-brand, nav');
+const INSTANT = s => s.jenis === 'ug' ? '/instanttransaction' : '/transactions/instant_transaction';
+const INSTANT_AJAX = s => s.jenis === 'ug' ? '/new_instanttransaction/ajax' : '/transactions/new_instant_transaction/ajax';
+const TOK = new Map();
+async function tok(site, baru){
+  if(site.lokal) return csrf();
+  if(!baru && TOK.has(site.id)) return TOK.get(site.id);
+  const r = await req(site, INSTANT(site));
+  cekRes(r);
+  const doc = htmlDoc(await r.text());
+  const t = (doc.querySelector('meta[name="csrf-token"]') || {}).content;
+  if(!t || halLogin(doc)) throw new Error('sesi BO habis');
+  TOK.set(site.id, t);
+  return t;
+}
+// POST form + _token. Token kadaluarsa (419) -> ambil token baru, coba sekali lagi.
+async function kirim(site, path, fields, headers){
+  let r;
+  for(let i = 0; i < 2; i++){
+    const body = new URLSearchParams(Object.assign({_token: await tok(site, i > 0)}, fields)).toString();
+    r = await req(site, path, {method:'POST', headers: headers || HDR_POST, body});
+    if(r.status !== 419 || site.lokal) return r;
+  }
+  return r;
+}
+
+// ===== BACA TABEL INSTANT TRANSACTION =====
+const ANCHORS = new Map(); // key -> {href}
+function cariTabel(doc = document){
+  const t = [...doc.querySelectorAll('table')].filter(x => !x.closest('#wdc-root'));
   const isi = t.filter(x => x.querySelector('tbody .rejectSingle, tbody .confirm-link, tbody input.multi_check'));
   if(isi.length) return isi.sort((a,b) => b.querySelectorAll('tbody tr').length - a.querySelectorAll('tbody tr').length)[0];
-  const trx = t.filter(x => [...x.querySelectorAll('thead th')].some(th => /transaction id/i.test(th.innerText)));
+  const trx = t.filter(x => [...x.querySelectorAll('thead th')].some(th => /transaction id/i.test(th.textContent)));
   return trx.sort((a,b) => b.querySelectorAll('tbody tr').length - a.querySelectorAll('tbody tr').length)[0] || null;
 }
 function kolom(table){
-  const ths = [...table.querySelectorAll('thead th')].map(th => th.innerText.trim().toLowerCase());
+  const ths = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim().toLowerCase());
   const f = (re, def) => { const i = ths.findIndex(t => re.test(t)); return i >= 0 ? i : def; };
   return { date:f(/transaction date/,1), trx:f(/transaction id/,2), acc:f(/^account name/,3), user:f(/username/,4), method:f(/fund method/,6), bank:f(/bank details/,7), status:f(/^status/,8), debit:f(/^debit/,10) };
 }
@@ -6404,44 +6540,35 @@ function matchGw(teks){
   const o = GATEWAYS.find(o => o.a.some(a => n.includes(' ' + a + ' ')));
   return o ? o.k : null;
 }
+const teksSel = el => el ? (el.innerText || el.textContent || '') : '';
 function getNominal(tr, td){
   const cell = tr.querySelector('td.td_debit') || td; if(!cell) return null;
   const div = cell.querySelector('div');
-  const n = parseFloat((div ? div.innerText : cell.innerText).trim().replace(/,/g, ''));
+  const n = parseFloat(teksSel(div || cell).trim().replace(/,/g, ''));
   return isNaN(n) ? null : Math.floor(n);
 }
 function isDouble(tr){
-  if(/double\s*confirm/i.test(tr.innerText)) return true;
+  if(/double\s*confirm/i.test(tr.textContent)) return true;
   return !!tr.querySelector('[class*="double" i],[onclick*="double" i],[data-url*="double" i],[href*="double" i],[data-double="1"]');
-}
-function bgBaris(tr){
-  const kosong = c => !c || c === 'transparent' || /rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(c);
-  let c = getComputedStyle(tr).backgroundColor;
-  if(kosong(c)){
-    const td = [...tr.children].find(x => !kosong(getComputedStyle(x).backgroundColor));
-    c = td ? getComputedStyle(td).backgroundColor : '';
-  }
-  return kosong(c) ? '' : c;
 }
 const adaReject = tr => [...tr.querySelectorAll('a,button')].some(x => /\/reject/i.test(x.getAttribute('data-url') || x.getAttribute('href') || ''));
 function rekDari(td){
   if(!td) return {no:'', nama:''};
   const el = td.querySelector('.text-primary');
-  const no = el ? el.textContent.replace(/\s+/g, '').trim() : ((td.innerText.match(/\d[\d\s-]{5,}\d/) || [''])[0].replace(/[\s-]/g, ''));
+  const no = el ? el.textContent.replace(/\s+/g, '').trim() : ((td.textContent.match(/\d[\d\s-]{5,}\d/) || [''])[0].replace(/[\s-]/g, ''));
   const c = td.cloneNode(true); if(c.querySelector('.text-primary')) c.querySelector('.text-primary').remove();
   const nama = c.textContent.replace(/\s+/g, ' ').trim();
   return {no, nama: nama.replace(no, '').trim()};
 }
-// Username dari sel kolom Username. Di BO sel itu bisa berisi badge (mis. "First Time") + ikon copy,
-// jadi yang diambil teks link username-nya, bukan teks seluruh sel.
+// Username dari sel kolom Username (sel bisa berisi badge "First Time" + ikon copy)
 function userDariSel(td){
   if(!td) return '';
   const a = [...td.querySelectorAll('a')].find(x => (x.textContent || '').trim());
-  const t = ((a ? a.textContent : (td.innerText || td.textContent)) || '').trim().replace(/\s+/g, ' ');
+  const t = ((a ? a.textContent : teksSel(td)) || '').trim().replace(/\s+/g, ' ');
   return t.replace(/^(first\s*time|new\s*member|new|vip)\s+/i, '').trim();
 }
-function scan(){
-  const t = cariTabel(); ANCHORS.clear();
+// Baris pending dari satu tabel Instant Transaction (punya web `site`)
+function scan(site, t){
   if(!t) return [];
   const k = kolom(t), out = [];
   t.querySelectorAll('tbody tr').forEach((tr, i) => {
@@ -6449,43 +6576,58 @@ function scan(){
     const dbl = isDouble(tr);
     const cb = tr.querySelector('input.multi_check[name="multi[]"]');
     const confirmBtn = tr.querySelector('a.confirm-link, button.confirm-link');
-    // baris dianggap pending kalau ada tombol aksi (checkbox / Confirm / Reject) atau warnanya cocok
-    if(!(cb || confirmBtn || adaReject(tr) || bgBaris(tr) === WARNA_DEFAULT || dbl)) return;
-    const cell = n => tds[n] ? tds[n].innerText.trim().replace(/\s+/g, ' ') : '';
+    if(!(cb || confirmBtn || adaReject(tr) || dbl)) return;   // pending = ada tombol aksi
+    const cell = n => tds[n] ? teksSel(tds[n]).trim().replace(/\s+/g, ' ') : '';
     const trx = cell(k.trx);
-    const key = (cb && cb.value) || trx || ('row' + i);
+    const key = site.id + '|' + ((cb && cb.value) || trx || ('row' + i));
     const metodeTxt = cell(k.method);
     let rek = rekDari(tds[k.acc]);
     if(!rek.no) rek = rekDari(tds[k.bank]);
     const userTd = tds[k.user];
-    const a = (userTd && userTd.querySelector('a')) || tr.querySelector('a[href*="member" i]');
+    const a = (userTd && userTd.querySelector('a[href*="member_details"]')) || tr.querySelector('a[href*="member_details" i]');
     if(a){
       const h = a.getAttribute('href') || '';
-      ANCHORS.set(key, { href: (h && h !== '#' && !/^javascript:/i.test(h)) ? absUrl(h) : '', el: a });
+      ANCHORS.set(key, { href: (h && h !== '#' && !/^javascript:/i.test(h)) ? new URL(h, site.origin + '/').href : '' });
     }
     out.push({
-      key, trx, waktu: cell(k.date), user: userDariSel(tds[k.user]), metodeTxt, gw: matchGw(metodeTxt),
+      key, site: site.id, trx, waktu: cell(k.date), user: userDariSel(userTd), metodeTxt, gw: matchGw(metodeTxt),
       nominal: getNominal(tr, tds[k.debit]), dbl,
       statusTxt: cell(k.status).replace(/need\s*double\s*confirm/i, '').trim(), rek: rek.no, rekNama: rek.nama
     });
   });
   return out;
 }
+// WD pending satu web (lewat AJAX Instant Transaction, sama kayak tabel di BO)
+async function ambilWD(site){
+  let r;
+  for(let i = 0; i < 2; i++){
+    r = await req(site, INSTANT_AJAX(site) + '?view_name=all&record_type=&search_name=&period=&min_amount=&max_amount=&_token=' + encodeURIComponent(await tok(site, i > 0)), {headers:{'X-Requested-With':'XMLHttpRequest'}});
+    if(r.status !== 419 || site.lokal) break;
+  }
+  cekRes(r);
+  const doc = htmlDoc(await r.text());
+  if(halLogin(doc)) throw new Error('sesi BO habis');
+  const tb = cariTabel(doc);
+  if(!tb) throw new Error('tabel Instant Transaction nggak kebaca');
+  [...ANCHORS.keys()].filter(k => k.startsWith(site.id + '|')).forEach(k => ANCHORS.delete(k));
+  return scan(site, tb).filter(x => x.nominal != null && x.nominal > 0);   // WD = kolom Debit
+}
 function klikSearch(){
   const b = document.querySelector('#searchtransaction button[type="submit"]') || document.querySelector('button[type="submit"].btn-primary');
   if(b) b.click();
 }
 
-// ===== WIN/LOSE + CEK SPORT (cuma WD >= 2 juta) =====
+// ===== WIN/LOSE + CEK SPORT (WD >= 2 juta, atau yang Detail-nya dibuka) =====
 // Tanggal pakai WIB (UTC+7): range = kemarin WIB - hari ini WIB. type 0 = All Games.
-const WL = new Map();   // playerId -> {st, tipe, total, to, adaSport, sport, t}
+const WL = new Map();   // site|playerId -> {st, tipe, total, to, adaSport, sport, harian, t}
 const wdBesar = r => r.nominal != null && r.nominal >= BATAS;
 const playerIdDari = key => {
   const m = ANCHORS.get(key);
-  const h = (m && (m.href || (m.el && m.el.getAttribute('href')))) || '';
-  const x = h.match(/member_details\/([A-Za-z0-9]+)/);
+  const x = ((m && m.href) || '').match(/member_details\/([A-Za-z0-9]+)/);
   return x ? x[1] : '';
 };
+const kunci = (siteId, pid) => siteId + '|' + pid;
+const siteRow = key => siteDari(String(key).split('|').slice(0, -1).join('|'));
 function tglWIB(mundurHari = 0){
   const d = new Date(Date.now() + 7 * 3600e3 - mundurHari * 864e5);
   return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
@@ -6496,145 +6638,137 @@ function fmtWL(n){
   const v = Math.round(n);
   return (v > 0 ? '+' : v < 0 ? '-' : '') + (formatRibuan(Math.abs(v)) || '0');
 }
-const HDR_POST = {'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'};
-function cekRes(res){
-  if(res.redirected && /login|signin/i.test(res.url)) throw new Error('sesi BO habis');
-  if(!res.ok) throw new Error('HTTP ' + res.status);
-}
 const selTeks = cells => [...cells].map(x => x.textContent.trim().replace(/\s+/g, ' '));
 const teksRisk = (id, jenis) => 'Hi team di bantu cek risky level : \nID : ' + id + '\n' + (jenis && jenis.length ? jenis : ['SPORT']).join('\n');
 
-// v1.0.1: endpoint Game Statement beda-beda per domain BO. Dicoba berurutan, yang jalan diingat.
-//   /getGameStatement_new_v2/<id>  (BO baru)   ·   /getStatement/<id>  (BO lama, mis. ug-admin4)
+// endpoint Game Statement beda-beda per BO. Dicoba berurutan, yang jalan diingat per web.
 const ST_PATHS = ['/getGameStatement_new_v2/', '/getStatement/'];
-let stPath = '';
-async function postStatement(pid){
-  const body = new URLSearchParams({_token: csrf(), daterange: rangeWL(), type: '0', player_id: pid}).toString();
+const stPath = new Map();
+async function postStatement(site, pid){
   let status = 0;
-  for(const p of (stPath ? [stPath] : ST_PATHS)){
-    const res = await fetch(p + encodeURIComponent(pid), {method:'POST', credentials:'include', headers:HDR_POST, body});
+  const p0 = stPath.get(site.id);
+  for(const p of (p0 ? [p0] : ST_PATHS)){
+    const res = await kirim(site, p + encodeURIComponent(pid), {daterange: rangeWL(), type: '0', player_id: pid});
     if(res.status === 404 || res.status === 405){ status = res.status; continue; }
     cekRes(res);
-    stPath = p;
+    stPath.set(site.id, p);
     return res;
   }
-  stPath = '';
-  throw new Error('endpoint Game Statement nggak ketemu di domain ini (HTTP ' + status + ')');
+  stPath.delete(site.id);
+  throw new Error('endpoint Game Statement nggak ketemu di web ini (HTTP ' + status + ')');
 }
-// Member / Agent ID (mis. B88xxxxxxxx) dari Member details, dipakai kalau halaman sport nggak nyediain
+// Member / Agent ID (mis. B88xxxxxxxx) + Account Name dari Member details
 const AGENT = new Map();
-async function ambilAgent(pid){
-  if(AGENT.has(pid)) return AGENT.get(pid);
+async function ambilAgent(site, pid){
+  const k = kunci(site.id, pid);
+  if(AGENT.has(k)) return AGENT.get(k);
   let ag = '';
   try{
-    const r = await fetch('/member_details/details/' + encodeURIComponent(pid), {credentials:'include', headers:{'X-Requested-With':'XMLHttpRequest'}});
+    const r = await req(site, '/member_details/details/' + encodeURIComponent(pid), {headers:{'X-Requested-With':'XMLHttpRequest'}});
     if(r.ok){
-      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      const doc = htmlDoc(await r.text());
       const el = [...doc.querySelectorAll('input[name="player_id"]')].find(e => /[A-Za-z]/.test(e.value) && e.value.trim() !== String(pid));
       if(el) ag = el.value.trim();
     }
   }catch(e){}
-  if(ag) AGENT.set(pid, ag);
+  if(ag) AGENT.set(k, ag);
   return ag;
 }
 
-// v1.7.0: data tambahan buat panel Detail (diambil cuma waktu tombol Detail dibuka)
-const DET = new Map();   // playerId -> {st, nama, agent, rek:[..] | null, t}
-function rekDariDoc(d){
-  return [...d.querySelectorAll('[id^="acc_no_"]')].filter(e => !/^acc_no_(edit_|old)/.test(e.id)).map(e => {
-    const rid = e.id.slice('acc_no_'.length);
-    const g = p => ((d.getElementById(p + rid) || {}).textContent || '').trim().replace(/\s+/g, ' ');
-    return {code: g('acc_code_'), name: g('acc_name_'), no: e.textContent.replace(/\D/g, ''), status: g('acc_status_')};
-  });
-}
-async function ambilRekMember(pid){
-  for(const cara of ['get', 'post']){
-    const r = cara === 'post'
-      ? await fetch('/member_details/bank_listing', {method:'POST', credentials:'include', headers:HDR_POST, body:new URLSearchParams({_token: csrf(), player_id: pid}).toString()})
-      : await fetch('/member_details/bank_listing/' + encodeURIComponent(pid), {credentials:'include', headers:{'X-Requested-With':'XMLHttpRequest'}, cache:'no-store'});
-    if(r.status === 404 || r.status === 405) continue;
-    cekRes(r);
-    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-    if(doc.querySelector('input[type=password]')) throw new Error('sesi BO habis');
-    if(doc.querySelector('[onclick*="add_bank_listing"]') || doc.querySelector('[id^="acc_no_"]')) return rekDariDoc(doc);
-  }
-  return null;
-}
-async function muatDetail(pid, paksa){
-  const lama = DET.get(pid);
-  if(!paksa && lama && (lama.st === 'load' || Date.now() - lama.t < WL_TTL_MS)) return;
-  DET.set(pid, {st:'load', t:0});
-  let nama = '', banks = null, opsi = null, err = '';
-  try{
-    const r = await fetch('/member_details/details/' + encodeURIComponent(pid), {credentials:'include', headers:{'X-Requested-With':'XMLHttpRequest'}});
-    if(r.ok){
-      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-      const x = doc.querySelector('#account_name') || doc.querySelector('#first_name') || doc.querySelector('input[name="account_name"]');
-      nama = ((x && x.value) || '').trim().toUpperCase();
-    }
-  }catch(e){}
-  try{
-    if(CS.rk) banks = (await rkAmbil(pid)).banks;
-    else { const rows = await ambilRekMember(pid); banks = rows && rows.map(x => ({fundId:'', bankName:x.code, accNo:x.no, accName:x.name, active:rkAktif(x.status)})); }
-  }catch(e){ err = e.message; }
-  if(!nama && banks) nama = ((banks.find(x => x.accName) || {}).accName || '').toUpperCase();
-  try{ if(CS.rk) opsi = await rkOpsiDetail(pid, nama); }catch(e){}
-  const agent = await ambilAgent(pid);
-  DET.set(pid, {st:'ok', nama, agent, banks, opsi, err, t:Date.now()});
-  render();
-}
-
-// Provider yang dimainin member = isi dropdown provider di halaman Turn Over (BO cuma nampilin provider yang ada tiketnya)
-// v1.6.0: WIN/LOSE PER PROVIDER.
-// Halaman Turn Over BO punya dropdown provider (cuma berisi provider yang ada tiketnya). Untuk tiap provider,
-// halaman itu diminta ulang dengan filter provider tsb (sama kayak milih dropdown-nya), lalu baris ringkasan
-// "Total Winlose" & "Total Turnover"-nya dibaca. Hasil: {names:[..], rinci:[{nama, wl, to}] | null}.
-// rinci = null kalau BO-nya nggak mendukung filter itu -> yang ditampilin cuma nama provider.
-const PROV_MAKS = 8;   // maksimal provider yang dirinci per baris statement
-async function ambilProvider(link){
-  const u = new URL(link, location.href);
-  const r = await fetch(u.href, {credentials:'include'});
+// Turn Over (halaman /player_report): konteks halaman (dropdown, variabel script) disimpan biar nggak dibaca ulang
+const TOCTX = new Map();
+async function toKonteks(site, link){
+  const u = new URL(link, site.origin + '/');
+  const k = site.id + '|' + u.href;
+  if(TOCTX.has(k)) return TOCTX.get(k);
+  const r = await req(site, u.href);
   cekRes(r);
-  const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
-  const sel = doc.querySelector('select[name="game_selection"]') || doc.querySelector('select[name="provider_option"]') || doc.querySelector('select[name="provider"]');
-  if(!sel) return {names:[], rinci:null};
-  const opts = [...sel.options].filter(o => o.value && !/^all\b/i.test(o.textContent.trim())).map(o => ({v:o.value, t:o.textContent.trim().replace(/\s+/g, ' ').toUpperCase()})).filter(o => o.t);
-  const names = opts.map(o => o.t);
-  // filter per provider: dropdown "game_selection" di halaman Turn Over. Dua jenis BO, dua-duanya udah dicek:
-  //   /player_report/<id>         (ug-admin)        -> field "provider"
-  //   /player_report_new_v2/<id>  (giga / 3m-admin) -> field "provider_option"
-  if(sel.name !== 'game_selection' || !opts.length || opts.length > PROV_MAKS) return {names, rinci:null};
-  if(opts.length === 1) return {names, rinci:[{nama:opts[0].t, wl:null, to:null}]};   // cuma 1 provider = sama dengan total barisnya
-  const P = n => u.searchParams.get(n) || '';
+  const doc = htmlDoc(await r.text());
+  if(halLogin(doc)) throw new Error('sesi BO habis');
   const sc = [...doc.scripts].filter(x => !x.src).map(x => x.textContent).join('\n');
   const v = n => { const m = sc.match(new RegExp('\\b' + n + '\\s*=\\s*["\'`]([^"\'`]*)["\'`]')); return m ? m[1] : (u.searchParams.get(n) || u.searchParams.get(n.replace(/^_/, '')) || ''); };
-  const baru = /new_v2/i.test(u.pathname) || /_player_agent_id/.test(sc);
-  // Satu permintaan = ringkasan (Total Winlose + Total Turnover) untuk satu pilihan dropdown provider ('' = semua provider)
+  const opsi = sel => sel ? [...sel.options].map(o => ({v:o.value, t:o.textContent.trim().replace(/\s+/g, ' ')})) : [];
+  const provSel = doc.querySelector('select[name="game_selection"]') || doc.querySelector('select[name="provider_option"]') || doc.querySelector('select[name="provider"]');
+  const ctx = {
+    u, sc, v, baru: /new_v2/i.test(u.pathname) || /_player_agent_id/.test(sc), provSel: provSel ? provSel.name : '',
+    prov: opsi(provSel).filter(o => o.t), sop: opsi(doc.querySelector('select[name="search_option"]')),
+    wls: opsi(doc.querySelector('select[name="win_lose_status"]')), sort: opsi(doc.querySelector('select[name="sort_by"]')),
+    judul: ((doc.querySelector('h1,h2,h3,h4,h5,h6') || {}).textContent || '').trim()
+  };
+  if(!ctx.sop.length) ctx.sop = [{v:'ticket_id', t:'Ticket Id'}];
+  TOCTX.set(k, ctx);
+  return ctx;
+}
+// Satu permintaan Turn Over. f = {provider, sop, val, wls, sort, page}
+async function toMinta(site, link, f = {}){
+  const c = await toKonteks(site, link), u = c.u, v = c.v, P = n => u.searchParams.get(n) || '';
+  const fields = c.baru ? {
+    filter_date_start: v('_filter_date_start'), filter_date_end: v('_filter_date_end'), player_agent_id: v('_player_agent_id'), category: v('_category'),
+    provider: v('_provider'), ticket_value: f.val || '', currency: v('_currency'), turnover: v('_turnover'), player_game_id: v('_player_game_id'), market: v('_market'),
+    _connection: v('_connection'), _page: String(f.page || 1), rows: '', search_option: f.sop || 'ticket_id', win_lose_status: f.wls || '0', sort_by: f.sort || '',
+    provider_option: f.provider || '', order_by: 'created_at', order_dir: 'desc', server_search: ''
+  } : {
+    date: P('date'), date_end: P('date_end'), game: P('game'), value: f.val || '', currency: P('currency'), turnover: v('turnover') || '0', request_time: v('request_time'),
+    provider: f.provider != null && f.provider !== '' ? f.provider : (f.semua ? '' : P('provider')), rows: '', search_option: f.sop || 'ticket_id',
+    win_lose_status: f.wls || '0', page: String(f.page || 1), sort_by: f.sort || ''
+  };
+  const r = await kirim(site, u.pathname, fields);
+  cekRes(r);
+  const doc = htmlDoc(await r.text());
+  if(halLogin(doc)) throw new Error('sesi BO habis');
+  return {doc, ctx: c};
+}
+// Isi sel jadi baris-baris teks (kayak yang kelihatan di BO)
+function selBaris(td){
+  const out = []; let cur = '';
+  const blok = /^(DIV|P|LI|TR|TABLE|UL|H\d)$/;
+  const jalan = n => {
+    if(n.nodeType === 3){ cur += n.nodeValue; return; }
+    if(n.nodeType !== 1) return;
+    if(n.tagName === 'BR'){ out.push(cur); cur = ''; return; }
+    if(/^(SCRIPT|STYLE|SELECT|BUTTON|INPUT)$/.test(n.tagName)) return;
+    const b = blok.test(n.tagName) || /\bd-block\b/.test(n.className || '');
+    if(b && cur.trim()){ out.push(cur); cur = ''; }
+    n.childNodes.forEach(jalan);
+    if(b && cur.trim()){ out.push(cur); cur = ''; }
+  };
+  td.childNodes.forEach(jalan);
+  out.push(cur);
+  return out.map(x => x.replace(/\s+/g, ' ').trim()).filter(x => x && !/^bet details$/i.test(x));
+}
+// Baca hasil Turn Over: tabel ringkasan + tabel tiket (semua kolom, sama kayak BO)
+function bacaTO(doc){
+  let sumH = null, sumV = null, tikH = null;
+  const tik = [];
+  doc.querySelectorAll('tr').forEach(tr => {
+    const cells = [...tr.querySelectorAll(':scope > th, :scope > td')], c = selTeks(cells);
+    if(!c.length) return;
+    if(/game provider/i.test(c[0])){ sumH = c; return; }
+    if(sumH && !sumV && !tikH){ sumV = c; return; }
+    if(c[0] === '#' && c.some(x => /information/i.test(x))){ tikH = c; return; }
+    if(tikH && /^\d+$/.test(c[0])) tik.push(cells.map(selBaris));
+  });
+  const iW = sumH ? sumH.findIndex(t => /total wager/i.test(t)) : -1;
+  return {sumH, sumV, tikH, tik, total: iW >= 0 && sumV ? angka(sumV[iW]) : null};
+}
+
+// Provider yang dimainin + win/lose per provider (dropdown provider di halaman Turn Over)
+const PROV_MAKS = 8;   // maksimal provider yang dirinci per baris statement
+async function ambilProvider(site, link){
+  const c = await toKonteks(site, link);
+  const opts = c.prov.filter(o => o.v && !/^all\b/i.test(o.t)).map(o => ({v:o.v, t:o.t.toUpperCase()}));
+  const names = opts.map(o => o.t);
+  if(c.provSel !== 'game_selection' || !opts.length || opts.length > PROV_MAKS) return {names, rinci:null};
+  if(opts.length === 1) return {names, rinci:[{nama:opts[0].t, wl:null, to:null}]};   // cuma 1 provider = sama dengan total barisnya
   const minta = async o => {
-    const body = baru ? new URLSearchParams({_token: csrf(),
-      filter_date_start: v('_filter_date_start'), filter_date_end: v('_filter_date_end'), player_agent_id: v('_player_agent_id'), category: v('_category'),
-      provider: v('_provider'), ticket_value: '', currency: v('_currency'), turnover: v('_turnover'), player_game_id: v('_player_game_id'), market: v('_market'),
-      _connection: v('_connection'), _page: '1', rows: '', search_option: 'ticket_id', win_lose_status: '0', sort_by: '', provider_option: o.v,
-      order_by: 'created_at', order_dir: 'desc', server_search: ''})
-    : new URLSearchParams({_token: csrf(), date: P('date'), date_end: P('date_end'), game: P('game'), value: '', currency: P('currency'),
-      turnover: '0', request_time: '', provider: o.v, rows: '', search_option: 'ticket_id', win_lose_status: '0', page: '1', sort_by: ''});
-    const r2 = await fetch(u.pathname, {method:'POST', credentials:'include', headers:HDR_POST, body:body.toString()});
-    cekRes(r2);
-    const d2 = new DOMParser().parseFromString(await r2.text(), 'text/html');
-    let hs = null, sum = null;
-    d2.querySelectorAll('tr').forEach(tr => {
-      const c = selTeks(tr.querySelectorAll('th,td')); if(!c.length || sum) return;
-      if(/game provider/i.test(c[0])){ hs = c.map(x => x.toLowerCase()); return; }
-      if(hs && c[0] !== '#') sum = c;
-    });
-    if(!hs || !sum) return null;
-    const ix = re => hs.findIndex(t => re.test(t));
-    const wl = angka(sum[ix(/^total winlose/)] ?? sum[sum.length - 1]), to = angka(sum[ix(/total turnover/)]);
+    const {doc} = await toMinta(site, link, o.v ? {provider:o.v} : {semua:true});
+    const h = bacaTO(doc);
+    if(!h.sumH || !h.sumV) return null;
+    const ix = re => h.sumH.map(x => x.toLowerCase()).findIndex(t => re.test(t));
+    const wl = angka(h.sumV[ix(/^total winlose/)] ?? h.sumV[h.sumV.length - 1]), to = angka(h.sumV[ix(/total turnover/)]);
     return wl == null ? null : {nama:o.t, wl, to:to || 0};
   };
-  // v1.6.2: semua provider + "semua provider" diminta BARENGAN (satu jepretan), lalu jumlah per provider dicocokin
-  // ke angka "semua provider" dari jepretan yang sama. Kalau member masih main, angkanya bergerak tiap detik:
-  // dicoba sekali lagi; kalau tetap selisih tipis, rinciannya tetap dipakai tapi ditandai kira-kira (≈).
+  // semua provider + "semua provider" diminta barengan, jumlahnya dicocokin (member yang masih main = kira-kira)
   let hasil = null;
   for(let coba = 0; coba < 2; coba++){
     const h = await Promise.all([minta({v:'', t:'SEMUA'}), ...opts.map(minta)]);
@@ -6642,38 +6776,34 @@ async function ambilProvider(link){
     const semua = h[0], rinci = h.slice(1);
     const sWL = rinci.reduce((t, x) => t + x.wl, 0), sTO = rinci.reduce((t, x) => t + x.to, 0);
     const pas = Math.abs(sWL - semua.wl) <= 1 && Math.abs(sTO - semua.to) <= 1;
-    const dekat = Math.abs(sTO - semua.to) <= Math.max(1, Math.abs(semua.to) * 0.05);   // selisih turnover maks 5% = member lagi main
+    const dekat = Math.abs(sTO - semua.to) <= Math.max(1, Math.abs(semua.to) * 0.05);
     hasil = {names, rinci: (pas || dekat) ? rinci : null, kira: !pas};
     if(pas) break;
   }
   return hasil;
 }
-async function ambilWL(pid){
-  const res = await postStatement(pid);
-  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+async function ambilWL(site, pid){
+  const res = await postStatement(site, pid);
+  const doc = htmlDoc(await res.text());
+  if(halLogin(doc)) throw new Error('sesi BO habis');
   const tipe = {}, links = {}, harian = [];
   let total = null, to = null, sportUrl = '';
   doc.querySelectorAll('tr').forEach(tr => {
     const tds = tr.querySelectorAll('td'), c = selTeks(tds);
-    // baris Total: di BO lama sel pertamanya <th>, jadi dibaca dari th + td
     const semua = selTeks(tr.querySelectorAll('th,td'));
     if(semua.length >= 3 && /^total$/i.test(semua[0])) { total = angka(semua[semua.length - 1]); to = angka(semua[semua.length - 3]); return; }
-    if(!c.length) return;
-    // kolom: # | Date | Betting Type | Turn Over | Win/Lose | Total Win/Lose
-    if(c.length < 6) return;
+    if(c.length < 6) return;   // kolom: # | Date | Betting Type | Turn Over | Win/Lose | Total Win/Lose
     const v = angka(c[4]); if(v == null) return;
     const nama = c[2].replace(/\s*games?$/i, '').toUpperCase() || '?';
     tipe[nama] = (tipe[nama] || 0) + v;
-    harian.push({tgl: c[1], tipe: nama, to: angka(c[3]), wl: v});
-    // link Turn Over tiap baris: dipakai buat ambil nama provider (+ detail tiket kalau sport)
     const a = tds[3] && tds[3].querySelector('a[onclick]');
     const m = a && a.getAttribute('onclick').match(/window\.open\(\s*(['"`])(.+?)\1/);
+    harian.push({tgl: c[1], tipe: nama, to: angka(c[3]), wl: v, url: m ? m[2] : ''});
     if(m){
       (links[nama] = links[nama] || []).push({url:m[2], wl:v, to:angka(c[3])});
       if(/sport/i.test(c[2]) && !sportUrl) sportUrl = m[2];
     }
   });
-  // Provider per betting type: nama (v1.0.2) + win/lose & turnover per provider (v1.6.0). Maks 8 halaman Turn Over per member.
   const prov = {}, provWL = {};
   let nLink = 0;
   for(const [nama, arr] of Object.entries(links)){
@@ -6682,10 +6812,9 @@ async function ambilWL(pid){
     for(const l of arr){
       if(nLink++ >= 8){ lengkap = false; break; }
       try{
-        const h = await ambilProvider(l.url);
+        const h = await ambilProvider(site, l.url);
         h.names.forEach(x => ps.add(x));
         if(!h.rinci){ lengkap = false; continue; }
-        // 1 provider = sama dengan baris statement-nya; banyak provider = udah dicocokin di ambilProvider (h.kira = kira-kira)
         const rc = h.rinci.map(x => x.wl == null ? {nama:x.nama, wl:l.wl, to:l.to} : x);
         if(h.kira) kira = true;
         rc.forEach(x => { const o = per.get(x.nama) || {wl:0, to:0}; o.wl += x.wl; o.to += (x.to || 0); per.set(x.nama, o); });
@@ -6698,79 +6827,42 @@ async function ambilWL(pid){
   let sport = null;
   if(adaSport){
     if(sportUrl){
-      try{ sport = await ambilSport(sportUrl); }catch(e){ sport = {err: e.message, jenis: [], agent: '', list: [], status: {}}; }
+      try{ sport = await ambilSport(site, sportUrl); }catch(e){ sport = {err: e.message, jenis: [], agent: '', list: [], status: {}}; }
     } else sport = {err: 'link turnover sport nggak ketemu', jenis: [], agent: '', list: [], status: {}};
-    if(!sport.agent) sport.agent = await ambilAgent(pid);
+    if(!sport.agent) sport.agent = await ambilAgent(site, pid);
   }
   return {tipe, prov, provWL, harian, total: total == null ? 0 : total, to: to == null ? 0 : to, adaSport, sport};
 }
-
-// Baca detail tiket sport (isi popup Turn Over). Cuma baca data, nggak ngubah apa-apa.
-async function ambilSport(link){
-  const u = new URL(link, location.href);
-  const r1 = await fetch(u.href, {credentials:'include'});
-  cekRes(r1);
-  const page = new DOMParser().parseFromString(await r1.text(), 'text/html');
-  const s = [...page.scripts].filter(x => !x.src).map(x => x.textContent).join('\n');
-  const v = n => {
-    const m = s.match(new RegExp('\\b' + n + '\\s*=\\s*["\'`]([^"\'`]*)["\'`]'));
-    return m ? m[1] : (u.searchParams.get(n) || u.searchParams.get(n.replace(/^_/, '')) || '');
-  };
-  // BO lama (/player_report/<id>?date=..&date_end=..&game=..): nama field POST-nya beda
-  const lama = !/_player_agent_id/.test(s) && !/new_v2/i.test(u.pathname);
-  const P = n => u.searchParams.get(n) || v(n);
-  const body = lama ? new URLSearchParams({
-    _token: csrf(), date: P('date'), date_end: P('date_end'), game: P('game'), value: '',
-    currency: P('currency'), turnover: v('turnover') || '0', request_time: v('request_time'),
-    provider: u.searchParams.get('provider') || '', rows: '', search_option: 'ticket_id',
-    win_lose_status: '0', page: '1', sort_by: ''
-  }) : new URLSearchParams({
-    _token: csrf(),
-    filter_date_start: v('_filter_date_start'), filter_date_end: v('_filter_date_end'),
-    player_agent_id: v('_player_agent_id'), category: v('_category'), provider: v('_provider'),
-    ticket_value: '', currency: v('_currency'), turnover: v('_turnover'),
-    player_game_id: v('_player_game_id'), market: v('_market'), _connection: v('_connection'),
-    _page: '1', rows: '', search_option: 'ticket_id', win_lose_status: '0', sort_by: '',
-    provider_option: '', order_by: 'created_at', order_dir: 'desc', server_search: ''
+// Detail tiket sport (isi popup Turn Over). Cuma baca data.
+async function ambilSport(site, link){
+  const {doc, ctx} = await toMinta(site, link, {provider: new URL(link, site.origin + '/').searchParams.get('provider') || ''});
+  const h = bacaTO(doc);
+  const ix = (re, def) => { if(!h.tikH) return def; const k = h.tikH.map(x => x.toLowerCase()).findIndex(t => re.test(t)); return k >= 0 ? k : def; };
+  const list = h.tik.map(cs => {
+    const info = cs[ix(/information/, 1)].join(' ');
+    return {
+      jenis: info.replace(/\s*Ticket\s*:.*$/i, '').trim(),
+      tiket: (info.match(/ticket\s*:\s*(\S+)/i) || [])[1] || '-',
+      jam: (info.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/) || [''])[0],
+      stake: angka((cs[ix(/^stake/, 3)] || [])[0]),
+      status: ((cs[ix(/^status/, 6)] || [])[0] || '-').toUpperCase(),
+      menang: angka(((cs[ix(/member win/, 7)] || [])[0] || '').split(' ')[0])
+    };
   });
-  const r2 = await fetch(u.pathname, {method:'POST', credentials:'include', headers:HDR_POST, body:body.toString()});
-  cekRes(r2);
-  const doc = new DOMParser().parseFromString(await r2.text(), 'text/html');
-  let hSum = null, hTik = null, sum = null;
-  const list = [];
-  doc.querySelectorAll('tr').forEach(tr => {
-    const c = selTeks(tr.querySelectorAll('th,td'));
-    if(!c.length) return;
-    if(/game provider/i.test(c[0])) { hSum = c.map(x => x.toLowerCase()); return; }
-    if(c[0] === '#' && /information/i.test(c[1] || '')) { hTik = c.map(x => x.toLowerCase()); return; }
-    if(hSum && !hTik && !sum) { sum = c; return; }
-    if(hTik && /^\d+$/.test(c[0])){
-      const i = (re, def) => { const k = hTik.findIndex(t => re.test(t)); return k >= 0 ? k : def; };
-      const info = c[i(/information/, 1)] || '';
-      list.push({
-        jenis: info.replace(/\s*Ticket\s*:.*$/i, '').trim(),
-        tiket: (info.match(/ticket\s*:\s*(\S+)/i) || [])[1] || '-',
-        jam: (info.match(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/) || [''])[0],
-        stake: angka(c[i(/^stake/, 3)]),
-        status: (c[i(/^status/, 6)] || '-').toUpperCase(),
-        menang: angka(String(c[i(/member win/, 7)] || '').split(' ')[0])
-      });
-    }
-  });
-  const iS = (re, def) => { if(!hSum) return def; const k = hSum.findIndex(t => re.test(t)); return k >= 0 ? k : def; };
+  const iS = (re, def) => { if(!h.sumH) return def; const k = h.sumH.map(x => x.toLowerCase()).findIndex(t => re.test(t)); return k >= 0 ? k : def; };
   const status = {};
   list.forEach(x => { status[x.status] = (status[x.status] || 0) + 1; });
   return {
-    agent: v('_player_agent_id'),
+    agent: ctx.v('_player_agent_id'),
     jenis: [...new Set(list.map(x => x.jenis).filter(Boolean))],
-    tiket: sum ? angka(sum[iS(/total wager/, 1)]) : list.length,
-    to: sum ? angka(sum[iS(/total turnover/, 2)]) : null,
-    wl: sum ? angka(sum[iS(/^total winlose/, sum.length - 1)]) : null,
+    tiket: h.sumV ? angka(h.sumV[iS(/total wager/, 1)]) : list.length,
+    to: h.sumV ? angka(h.sumV[iS(/total turnover/, 2)]) : null,
+    wl: h.sumV ? angka(h.sumV[iS(/^total winlose/, h.sumV.length - 1)]) : null,
     status, list
   };
 }
 
-let wlJalan = false, wlLagi = false, sesiHabis = false;
+let wlJalan = false, wlLagi = false;
 const OPEN = new Set();   // key baris WD yang panel Detail-nya lagi kebuka
 const perluWL = r => wdBesar(r) || OPEN.has(r.key);
 async function cekWL(){
@@ -6778,230 +6870,283 @@ async function cekWL(){
   wlJalan = true;
   let berubah = false;
   try{
-    const dicek = new Set();
+    const dicek = new Set(), habis = new Set();
     for(const r of ROWS.filter(perluWL)){
-      const pid = playerIdDari(r.key); if(!pid || dicek.has(pid)) continue;
-      dicek.add(pid);
-      const d = WL.get(pid);
+      const site = siteDari(r.site), pid = playerIdDari(r.key);
+      if(!site || !pid || habis.has(site.id)) continue;
+      const k = kunci(site.id, pid);
+      if(dicek.has(k)) continue;
+      dicek.add(k);
+      const d = WL.get(k);
       if(d && Date.now() - d.t < WL_TTL_MS) continue;
-      if(!d) { WL.set(pid, {st:'load', t:0}); berubah = true; }
-      try{
-        WL.set(pid, Object.assign({st:'ok', t:Date.now()}, await ambilWL(pid)));
-        sesiHabis = false;
-      }catch(e){
-        WL.set(pid, {st:'err', pesan:e.message, t:Date.now()});
-        if(/sesi BO habis/.test(e.message)){ sesiHabis = true; break; }
+      if(!d){ WL.set(k, {st:'load', t:0}); berubah = true; }
+      try{ WL.set(k, Object.assign({st:'ok', t:Date.now()}, await ambilWL(site, pid))); }
+      catch(e){
+        WL.set(k, {st:'err', pesan:e.message, t:Date.now()});
+        if(/sesi BO habis/.test(e.message)){ habis.add(site.id); ST.set(site.id, {st:'login', pesan:e.message, t:Date.now()}); }
       }
       berubah = true;
-      await sleep(300);
+      await sleep(150);
     }
   } finally {
     wlJalan = false;
     if(berubah) render();
-    if(sesiHabis && aktif) matikan('Sesi BO habis. Login ulang lalu Start lagi.');
-    if(wlLagi && !sesiHabis){ wlLagi = false; setTimeout(cekWL, 0); }
+    if(wlLagi){ wlLagi = false; setTimeout(cekWL, 0); }
   }
 }
 
-function htmlSport(sp){
-  if(!sp) return '';
-  if(sp.err) return `<div class="wl" style="color:#f87171" title="${esc(sp.err)}">↳ detail sport gagal dimuat</div>`;
-  const st = Object.entries(sp.status).map(([k, n]) => n + ' ' + k).join(' · ') || '-';
-  const tip = sp.list.map(x => `#${x.tiket}  ${x.jam}  stake ${formatRibuan(Math.round(x.stake || 0))}  ${x.status}  ${fmtWL(x.menang)}`).join('\n')
-    + (sp.tiket && sp.list.length < sp.tiket ? `\n… cuma halaman 1 (${sp.list.length} dari ${sp.tiket} tiket)` : '');
-  return `<div class="wl" title="${esc(tip)}" style="cursor:help">↳ ${sp.tiket ?? sp.list.length} tiket · ${esc(st)}</div>`;
-}
-function htmlWL(r){
-  if(!wdBesar(r)) return '';
-  const pid = playerIdDari(r.key);
-  if(!pid) return '<div class="wl" style="color:#f87171">link member nggak kebaca</div>';
-  const d = WL.get(pid);
-  if(!d || d.st === 'load') return '<div class="wl">cek win/lose…</div>';
-  if(d.st === 'err') return `<div class="wl" style="color:#f87171" title="${esc(d.pesan)}">win/lose gagal dimuat</div>`;
-  const w = n => `<b style="color:${n < 0 ? '#f87171' : '#4ade80'}">${fmtWL(n)}</b>`;
-  const per = Object.entries(d.tipe || {}).map(([k, v]) =>
-    `<div class="wl">${esc(k)} ${w(v)}</div>`
-    + (d.provWL && d.provWL[k] ? d.provWL[k].map(x => `<div class="wl" style="color:#c4b5fd" title="Turnover ${esc(x.nama)}: ${formatRibuan(Math.round(x.to || 0)) || '0'}${x.kira ? ' · member masih main, angkanya bergerak (kira-kira)' : ''}">↳ ${esc(x.nama)} ${x.kira ? '≈ ' : ''}${w(x.wl)}</div>`).join('')
-       : d.prov && d.prov[k] && d.prov[k].length ? `<div class="wl" style="color:#c4b5fd" title="Provider yang dimainin (rincian win/lose per provider nggak tersedia)">↳ ${esc(d.prov[k].join(', '))}</div>` : '')
-    + (/SPORT/.test(k) ? htmlSport(d.sport) : '')
-  ).join('');
-  return `<div title="Game Statement ${esc(rangeWL())} (WIB)">${per || '<div class="wl">belum ada taruhan</div>'}</div>`
-       + `<div class="wl">TOTAL ${w(d.total)}</div>`
-       + `<div class="wl" style="color:#a9a5d1">TO ${formatRibuan(Math.round(d.to)) || '0'}</div>`;
-}
-// ===== PANEL DETAIL (v1.7.0) =====
-function htmlDetail(r){
-  const pid = playerIdDari(r.key);
-  if(!pid) return '<div class="det"><div class="empty">Link member nggak kebaca, klik Refresh dulu</div></div>';
-  const d = WL.get(pid), m = DET.get(pid) || {};
-  const w = n => n == null ? '-' : `<b style="color:${n < 0 ? '#f87171' : '#4ade80'}">${fmtWL(n)}</b>`;
-  const rb = n => n == null ? '-' : (formatRibuan(Math.round(n)) || '0');
-  const muat = '<div class="empty">Memuat…</div>';
-  // --- info member + cocokin rekening WD dengan Bank Listing
-  let cocok = '';
-  if(m.st === 'ok'){
-    const dg = v => String(v || '').replace(/\D/g, '').replace(/^0+/, '');
-    if(!m.banks) cocok = `<span class="bd warn" title="${esc(m.err || '')}">Bank Listing nggak kebaca</span>`;
-    else if(r.rek){
-      const x = m.banks.find(y => dg(y.accNo) === dg(r.rek));
-      cocok = !x ? '<span class="bd off">⚠ Rekening WD nggak ada di Bank Listing</span>'
-        : x.active ? `<span class="bd on">✓ Rekening WD terdaftar & Active (${esc(x.bankName)})</span>`
-        : '<span class="bd warn">⚠ Rekening WD terdaftar tapi Inactive</span>';
-    }
-  }
-  const info = `<div class="dbox"><h4>👤 Member</h4><table class="kv">
-      <tr><td>Username</td><td><b>${esc(r.user || '-')}</b></td></tr>
-      <tr><td>Agent ID</td><td>${esc(m.agent || (d && d.sport && d.sport.agent) || '-')} <span class="hint">· ID BO ${esc(pid)}</span></td></tr>
-      <tr><td>Account Name</td><td>${m.st === 'ok' ? esc(m.nama || '-') : '…'}</td></tr>
-      <tr><td>Transaction ID</td><td>${esc(r.trx || '-')}</td></tr>
-      <tr><td>Waktu</td><td>${esc(r.waktu || '-')}</td></tr>
-      <tr><td>WD</td><td><b>Rp ${r.nominal == null ? '-' : formatRibuan(r.nominal)}</b> · ${esc(r.metodeTxt || '-')}</td></tr>
-      <tr><td>Rekening tujuan</td><td><b>${esc(r.rek || '-')}</b> ${esc(r.rekNama || '')}<div style="margin-top:4px">${cocok}</div></td></tr>
-    </table></div>`;
-  const rek = `<div class="dbox"><h4>🏦 Rekening member <button class="ract" data-csu="${esc(r.user || '')}" title="Buka member ini di panel CS Tools">↗ CS Tools</button></h4>${CS.rk ? htmlRekAksi(r, pid, m) : (m.st !== 'ok' ? muat : '<div class="empty">fungsi rekening CS Tools nggak kebaca</div>')}</div>`;
-  // --- game statement
-  let st = muat, prov = '', sport = '';
-  if(d && d.st === 'err') st = `<div class="empty" style="color:#f87171">Gagal: ${esc(d.pesan)}</div>`;
-  else if(d && d.st === 'ok'){
-    const hr = d.harian || [];
-    st = hr.length ? `<table><thead><tr><th>Tanggal</th><th>Betting Type</th><th style="text-align:right">Turnover</th><th style="text-align:right">Win/Lose</th></tr></thead><tbody>${hr.map(x => `<tr><td>${esc(x.tgl)}</td><td>${esc(x.tipe)}</td><td class="r">${rb(x.to)}</td><td class="r">${w(x.wl)}</td></tr>`).join('')}
-      <tr class="tot"><td colspan="2">TOTAL</td><td class="r">${rb(d.to)}</td><td class="r">${w(d.total)}</td></tr></tbody></table>` : '<div class="empty">Belum ada taruhan</div>';
-    const pr = Object.entries(d.provWL || {}).flatMap(([k, a]) => a.map(x => ({k, ...x})));
-    const sisa = Object.entries(d.prov || {}).filter(([k, a]) => !(d.provWL || {})[k] && a.length);
-    if(pr.length || sisa.length) prov = `<div class="dbox"><h4>🎰 Per provider</h4><table><thead><tr><th>Betting Type</th><th>Provider</th><th style="text-align:right">Turnover</th><th style="text-align:right">Win/Lose</th></tr></thead><tbody>`
-      + pr.map(x => `<tr><td>${esc(x.k)}</td><td>${esc(x.nama)}</td><td class="r">${rb(x.to)}</td><td class="r">${x.kira ? '≈ ' : ''}${w(x.wl)}</td></tr>`).join('')
-      + sisa.map(([k, a]) => `<tr><td>${esc(k)}</td><td colspan="3">${esc(a.join(', '))} <span class="hint">(rincian nggak tersedia)</span></td></tr>`).join('')
-      + '</tbody></table></div>';
-    const sp = d.sport;
-    if(sp) sport = `<div class="dbox" style="grid-column:1/-1"><h4>⚽ Tiket sport${sp.tiket != null ? ' (' + sp.tiket + ')' : ''}</h4>${sp.err ? `<div class="empty" style="color:#f87171">${esc(sp.err)}</div>` : !sp.list.length ? '<div class="empty">Nggak ada tiket</div>'
-      : `<table><thead><tr><th>Tiket</th><th>Jam</th><th>Jenis</th><th style="text-align:right">Stake</th><th>Status</th><th style="text-align:right">Member win</th></tr></thead><tbody>${sp.list.map(x => `<tr><td>${esc(x.tiket)}</td><td>${esc(x.jam)}</td><td>${esc(x.jenis)}</td><td class="r">${rb(x.stake)}</td><td>${esc(x.status)}</td><td class="r">${w(x.menang)}</td></tr>`).join('')}</tbody></table>`
-        + (sp.tiket && sp.list.length < sp.tiket ? `<div class="hint">cuma halaman 1 (${sp.list.length} dari ${sp.tiket} tiket)</div>` : '')}</div>`;
-  }
-  return `<div class="det">
-    <div class="dtop"><b>Detail ${esc(r.user || '')}</b><span class="hint" style="margin:0">Game Statement ${esc(rangeWL())} (WIB)</span><span class="grow"></span>
-      <button class="btn" data-dre="${esc(r.key)}">⟳ Cek ulang</button><button class="btn" data-dmd="${esc(r.key)}">↗ Member details</button><button class="btn" data-det="${esc(r.key)}">✕ Tutup</button></div>
-    <div class="dgrid">${info}${rek}<div class="dbox"><h4>📊 Game Statement</h4>${st}</div>${prov}${sport}</div></div>`;
-}
-
-let RISK_LIST = [];
-function daftarRisk(){
-  const seen = new Set(), out = [];
-  ROWS.filter(wdBesar).forEach(r => {
-    const pid = playerIdDari(r.key); if(!pid || seen.has(pid)) return;
-    const d = WL.get(pid); if(!d || d.st !== 'ok' || !d.adaSport) return;
-    seen.add(pid);
-    const sp = d.sport || {};
-    const id = sp.agent || pid;
-    out.push({user: r.user, id, err: sp.err || '', teks: teksRisk(id, sp.jenis)});
+// ===== REKENING MEMBER (semua web) — port fungsi request CS Tools, per web =====
+const DET = new Map();   // site|playerId -> {st, nama, agent, banks, opsi, err, t}
+const RK_MAX = 5;        // batas rekening per method (bank / e-wallet), sama kayak CS Tools
+const rkDigits = s => String(s || '').replace(/\D/g, '');
+const rkNorm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const rkValue = (site, b) => site.jenis === 'ug' ? (b.bankId || b.bankName) : b.bankName;
+const ewalletList = opts => (opts || []).some(o => /^(OVO|GOPAY|DANA|LINKAJA|JENIUS|QRIS|SHOPEE\s*-?\s*PAY|SHOPEE)$/i.test(String(o.name).trim()));
+function rkParse(html){
+  const doc = htmlDoc(html), banks = [];
+  doc.querySelectorAll('[id^="acc_status_"]').forEach(el => {
+    if(el.id.includes('_edit_')) return;
+    const fundId = el.id.replace('acc_status_', '');
+    const badge = el.querySelector('.badge') || el.querySelector('span');
+    const g = p => ((doc.getElementById(p + fundId) || {}).textContent || '').trim();
+    let method = '5';
+    const mi = doc.getElementById('method_' + fundId);
+    if(mi) method = mi.value;
+    else { const del = doc.querySelector(`a[onclick*="deleteBank('${fundId}'"]`); if(del && del.dataset.method) method = del.dataset.method; }
+    banks.push({fundId, bankName:g('acc_code_'), bankId:g('acc_bank_id_'), accNo:g('acc_no_'), accName:g('acc_name_'), method,
+      active: (badge ? badge.textContent : el.textContent).trim().toLowerCase() === 'active'});
   });
-  return out;
+  return {banks, login: halLogin(doc) && !banks.length};
+}
+async function rkBanks(site, pid){
+  const cara = [site.jenis === 'ug' ? 'get' : 'post', site.jenis === 'ug' ? 'post' : 'get'];
+  for(const c of cara){
+    const r = c === 'get'
+      ? await req(site, '/member_details/bank_listing/' + encodeURIComponent(pid), {headers:{'X-Requested-With':'XMLHttpRequest'}})
+      : await kirim(site, '/member_details/bank_listing', {player_id: pid}, {'Content-Type':'application/x-www-form-urlencoded'});
+    if(r.status === 404 || r.status === 405) continue;
+    cekRes(r);
+    const h = rkParse(await r.text());
+    if(h.login) throw new Error('sesi BO habis');
+    return h.banks;
+  }
+  throw new Error('Bank Listing nggak ketemu di web ini');
+}
+const jsonDari = async r => { try{ return JSON.parse(await r.text()); }catch(e){ return undefined; } };
+async function rkEdit(site, b, pid, status){
+  const value = rkValue(site, b), accName = (b.accName || '').toUpperCase();
+  const f = {bank_name:value, method:b.method, bank_acc_no:b.accNo, bank_acc_name:accName, bank_acc_status:status, old_acc_no:b.accNo, old_bank_name: site.jenis === 'ug' ? (b.bankId || b.bankName) : b.bankName};
+  if(site.jenis !== 'ug'){
+    Object.assign(f, {acc_no:b.accNo, player_id:pid});
+    try{
+      const c = await kirim(site, '/check_edit_acc', {method:b.method, acc_no:b.accNo, old_acc_no:b.accNo, bank_name:value, old_bank_name:b.bankName, player_id:pid}, {'Content-Type':'application/x-www-form-urlencoded'});
+      if(c.ok && (await jsonDari(c)) === false) return {ok:false, message:'Ditolak BO: rekening ini nggak lolos cek'};
+    }catch(e){}
+  }
+  const r = await kirim(site, '/member_details/edit_bank/' + b.fundId, f, {'Content-Type':'application/x-www-form-urlencoded'});
+  if(!r.ok) return {ok:false, message:'HTTP ' + r.status};
+  const j = await jsonDari(r);
+  if(j === false) return {ok:false, message:'Ditolak server'};
+  if(j && typeof j === 'object' && j.status === 0) return {ok:false, message:j.message || 'Gagal ubah rekening'};
+  return {ok:true};
+}
+async function rkHapus(site, b, pid){
+  const r = site.jenis === 'ug'
+    ? await kirim(site, '/member_details/delete_bank/' + b.fundId, {}, {'Content-Type':'application/x-www-form-urlencoded'})
+    : await kirim(site, '/member_details/delete_bank', {fund_id:b.fundId, player_id:pid}, {'Content-Type':'application/x-www-form-urlencoded'});
+  if(!r.ok) return false;
+  const j = await jsonDari(r);
+  return !(j === false || (j && typeof j === 'object' && (j.status === 0 || j.error)));
+}
+async function rkTambah(site, {pid, method, value, accNo, accName}){
+  const r = await kirim(site, site.jenis === 'ug' ? '/add_bank_listing' : '/add_new_bank', {method, bank_name:value, acc_no:accNo, acc_name:accName, player_id:pid}, {'Content-Type':'application/x-www-form-urlencoded'});
+  return {ok:r.ok, status:r.status, payload: await jsonDari(r)};
+}
+const RK_OPSI = new Map();   // site|kind -> [{name, value}]
+async function rkOpsi(site, kind, pid, accName){
+  const k = site.id + '|' + kind;
+  if(RK_OPSI.has(k)) return RK_OPSI.get(k);
+  try{
+    const r = site.jenis === 'ug'
+      ? await req(site, `/add_bank_listing/${encodeURIComponent(pid)}?name=${encodeURIComponent(accName || '')}${kind === 'ewallet' ? '&method=7' : ''}`)
+      : await kirim(site, '/add_bank_listing', {player_id:pid, method: kind === 'ewallet' ? '7' : '5'}, {'Content-Type':'application/x-www-form-urlencoded'});
+    if(!r.ok) return null;
+    const sel = htmlDoc(await r.text()).querySelector('#bank_name, select[name="bank_name"]');
+    const opts = sel ? [...sel.options].filter(o => o.value).map(o => ({name:o.textContent.trim(), value:o.value})) : [];
+    if(!opts.length || (kind === 'ewallet') !== ewalletList(opts)) return null;
+    RK_OPSI.set(k, opts);
+    return opts;
+  }catch(e){ return null; }
+}
+async function muatDetail(site, pid, paksa){
+  const k = kunci(site.id, pid), lama = DET.get(k);
+  if(!paksa && lama && (lama.st === 'load' || Date.now() - lama.t < WL_TTL_MS)) return;
+  DET.set(k, Object.assign({}, lama || {}, {st: lama && lama.st === 'ok' ? 'ok' : 'load', t:0}));
+  let nama = '', banks = null, opsi = null, err = '';
+  try{
+    const r = await req(site, '/member_details/details/' + encodeURIComponent(pid), {headers:{'X-Requested-With':'XMLHttpRequest'}});
+    if(r.ok){
+      const x = htmlDoc(await r.text()).querySelector('#account_name, #first_name, input[name="account_name"]');
+      nama = ((x && x.value) || '').trim().toUpperCase();
+    }
+  }catch(e){}
+  try{ banks = await rkBanks(site, pid); }catch(e){ err = e.message; }
+  if(!nama && banks) nama = ((banks.find(x => x.accName) || {}).accName || '').toUpperCase();
+  try{
+    const [b, e] = await Promise.all([rkOpsi(site, 'bank', pid, nama), rkOpsi(site, 'ewallet', pid, nama)]);
+    opsi = {bank: b || [], ewallet: e || []};
+  }catch(e){}
+  const agent = await ambilAgent(site, pid);
+  DET.set(k, {st:'ok', nama, agent, banks, opsi, err, t:Date.now()});
+  render();
 }
 
-// ===== STYLE =====
+
+// ===== STYLE (tema biru gaming) =====
 const css = document.createElement('style');
 css.textContent = `
-#wdc-root{position:fixed;inset:0;z-index:2147483000;overflow:auto;padding:16px 20px 24px;background:#0b0a1a;color:#e9e7ff;font:13px/1.4 "Segoe UI",system-ui,sans-serif;text-align:left}
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&display=swap');
+#wdc-root{--bg:#03060f;--pn:#08112a;--pn2:#0b1736;--ln:#16306b;--ln2:#1e3f8a;--tx:#e6f0ff;--mu:#8aa4d6;--dim:#5b73a6;--c1:#22d3ee;--c2:#3b82f6;--c3:#60a5fa;--ok:#34d399;--bad:#f87171;--warn:#fbbf24;
+  position:fixed;inset:0;z-index:2147483000;overflow:auto;padding:14px 22px 28px;color:var(--tx);text-align:left;
+  font:600 14px/1.45 Rajdhani,"Segoe UI",system-ui,sans-serif;
+  background:radial-gradient(1200px 500px at 50% -120px,rgba(34,211,238,.14),transparent 70%),
+    linear-gradient(rgba(59,130,246,.05) 1px,transparent 1px) 0 0/44px 44px,
+    linear-gradient(90deg,rgba(59,130,246,.05) 1px,transparent 1px) 0 0/44px 44px,var(--bg)}
 #wdc-root *{box-sizing:border-box;font-family:inherit}
 #wdc-root.hide{display:none}
-#wdc-root .top{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
-#wdc-root .top h1{margin:0;font-size:22px;color:#fff}#wdc-root .top p{margin:2px 0 0;color:#a9a5d1}
-#wdc-root .ver{font-size:11px;background:#2a2457;color:#c4b5fd;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+#wdc-root .hero{position:relative;text-align:center;padding:20px 16px 16px;margin:0 auto 14px;max-width:1300px;border-radius:16px;border:1px solid rgba(56,189,248,.35);
+  background:linear-gradient(110deg,rgba(29,78,216,.55),rgba(8,17,42,.9) 45%,rgba(8,47,73,.8));box-shadow:0 0 30px -8px rgba(34,211,238,.45),inset 0 0 40px rgba(34,211,238,.06);overflow:hidden}
+#wdc-root .hero:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 4px);pointer-events:none}
+#wdc-root .hero-sub{font:700 12px Orbitron,sans-serif;letter-spacing:.45em;color:var(--c1)}
+#wdc-root .hero h1{margin:4px 0 2px;font:900 46px/1.1 Orbitron,sans-serif;letter-spacing:.08em;color:#fff;
+  background:linear-gradient(90deg,#67e8f9,#60a5fa 50%,#a5b4fc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 14px rgba(56,189,248,.45))}
+#wdc-root .hero-tag{font:700 12px Orbitron,sans-serif;letter-spacing:.2em;color:var(--mu)}
+#wdc-root .hero .ver{position:absolute;right:14px;top:12px;display:flex;align-items:center;gap:6px;font:700 11px Orbitron,sans-serif;color:var(--ok);border:1px solid rgba(52,211,153,.45);border-radius:999px;padding:4px 10px;background:rgba(6,40,30,.6)}
+#wdc-root .hero .ver:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+#wdc-root .wrap{max-width:1300px;margin:0 auto}
+#wdc-root .top{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
 #wdc-root .grow{flex:1}
-#wdc-root .pill{border-radius:999px;padding:6px 14px;border:1px solid #2a2650;background:#14122c;color:#e9e7ff;font-weight:600;display:flex;align-items:center;gap:8px;font-size:13px}
+#wdc-root .chip{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:5px 13px;border:1px solid var(--ln2);background:var(--pn);color:var(--tx);font:700 12px Orbitron,sans-serif;letter-spacing:.04em;cursor:pointer;white-space:nowrap}
+#wdc-root .chip:hover{border-color:var(--c1)}
+#wdc-root .chip.act{border-color:var(--c1);background:linear-gradient(90deg,rgba(34,211,238,.22),rgba(59,130,246,.22));box-shadow:0 0 14px -3px rgba(34,211,238,.6)}
+#wdc-root .chip i{width:8px;height:8px;border-radius:50%;background:var(--dim);display:inline-block}
+#wdc-root .chip i.ok{background:var(--ok);box-shadow:0 0 6px var(--ok)}#wdc-root .chip i.login,#wdc-root .chip i.err{background:var(--bad);box-shadow:0 0 6px var(--bad)}#wdc-root .chip i.load{background:var(--warn)}
+#wdc-root .chip small{font:700 11px Rajdhani,sans-serif;color:var(--mu)}
+#wdc-root .chip.add{border-style:dashed;color:var(--c1)}
+#wdc-root .pill{border-radius:999px;padding:5px 13px;border:1px solid var(--ln2);background:var(--pn);color:var(--tx);font-weight:700;display:flex;align-items:center;gap:8px;font-size:13px}
 #wdc-root button.pill{cursor:pointer}
-#wdc-root .pill.run{border-color:#16a34a;color:#4ade80;background:#0f2a1a}
-#wdc-root .pill.stop{border-color:#7f1d1d;color:#fca5a5;background:#2a0f14}
+#wdc-root .pill.run{border-color:var(--ok);color:var(--ok);background:rgba(6,40,30,.6)}
+#wdc-root .pill.stop{border-color:#7f1d1d;color:#fca5a5;background:rgba(42,10,16,.6)}
 #wdc-root .dot{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block}
 #wdc-root .pill.run .dot{animation:wdcp 1.2s infinite}
 @keyframes wdcp{50%{opacity:.3}}
-#wdc-root .ib{width:34px;height:34px;border-radius:10px;border:1px solid #2a2650;background:#14122c;color:#e9e7ff;cursor:pointer;font-size:16px;line-height:1}
-#wdc-root .ib:hover{background:#1f1b40}
-#wdc-root .pnl{border-radius:14px;border:1.5px solid #2a2650;background:#121029;padding:14px;margin-bottom:12px}
-#wdc-root .ph{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid #24204a;flex-wrap:wrap}
-#wdc-root .ph h3{margin:0;font-size:16px;color:#fff}#wdc-root .ph small{color:#a9a5d1}
-#wdc-root .hint{font-size:11px;color:#9a96c0;margin-top:6px}
-#wdc-root .empty{color:#7d79a8;font-style:italic;padding:8px;text-align:center}
-#wdc-root select,#wdc-root input.txt{background:#0f0d22;color:#fff;border:1px solid #4c3fa0;border-radius:8px;padding:6px 8px;font-size:12px;outline:none}
-#wdc-root label.ck{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;color:#cfcbef}
-#wdc-root label.ck input{width:15px;height:15px;accent-color:#3b82f6;cursor:pointer}
-#wdc-root .btn{padding:7px 14px;border-radius:9px;border:1px solid #2a2650;background:#14122c;color:#e9e7ff;font-weight:600;cursor:pointer;font-size:13px}
-#wdc-root .btn:hover{filter:brightness(1.15)}
+#wdc-root .ib{width:34px;height:34px;border-radius:10px;border:1px solid var(--ln2);background:var(--pn);color:var(--tx);cursor:pointer;font-size:16px;line-height:1}
+#wdc-root .ib:hover{border-color:var(--c1);box-shadow:0 0 10px -2px rgba(34,211,238,.6)}
+#wdc-root .pnl{border-radius:14px;border:1px solid var(--ln);background:linear-gradient(180deg,rgba(11,23,54,.92),rgba(6,12,30,.92));padding:14px;margin-bottom:12px;box-shadow:0 0 24px -12px rgba(34,211,238,.35)}
+#wdc-root .ph{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--ln);flex-wrap:wrap}
+#wdc-root .ph h3{margin:0;font:800 15px Orbitron,sans-serif;letter-spacing:.04em;color:#fff}#wdc-root .ph small{color:var(--mu)}
+#wdc-root .hint{font-size:12px;color:var(--dim);margin-top:6px}
+#wdc-root .empty{color:var(--dim);font-style:italic;padding:8px;text-align:center}
+#wdc-root select,#wdc-root input.txt{background:#050b1d;color:#fff;border:1px solid var(--ln2);border-radius:8px;padding:6px 8px;font-size:13px;outline:none}
+#wdc-root select:focus,#wdc-root input.txt:focus{border-color:var(--c1);box-shadow:0 0 0 2px rgba(34,211,238,.18)}
+#wdc-root label.ck{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;color:#c7d6f5}
+#wdc-root label.ck input{width:15px;height:15px;accent-color:var(--c1);cursor:pointer}
+#wdc-root .btn{padding:7px 14px;border-radius:9px;border:1px solid var(--ln2);background:var(--pn2);color:var(--tx);font-weight:700;cursor:pointer;font-size:13px}
+#wdc-root .btn:hover{border-color:var(--c1);box-shadow:0 0 10px -3px rgba(34,211,238,.7)}
+#wdc-root .btn.go{background:linear-gradient(90deg,#0891b2,#2563eb);border-color:transparent;color:#fff;box-shadow:0 0 14px -4px rgba(34,211,238,.8)}
 #wdc-root table{width:100%;border-collapse:collapse}
-#wdc-root th{text-align:left;font-weight:600;color:#fff;padding:7px 6px;border-bottom:1px solid #2a2650;white-space:nowrap}
-#wdc-root td{padding:7px 6px;border-bottom:1px solid #1d1a3a;vertical-align:middle;color:#e9e7ff}
-#wdc-root tr.rw-blue td{background:rgba(59,130,246,.20)}
-#wdc-root tr.rw-blue td:first-child{box-shadow:inset 4px 0 #3b82f6}
-#wdc-root tr.rw-yellow td{background:rgba(245,158,11,.13)}
+#wdc-root th{text-align:left;font-weight:700;color:var(--c3);padding:7px 6px;border-bottom:1px solid var(--ln2);white-space:nowrap;text-transform:uppercase;font-size:12px;letter-spacing:.04em}
+#wdc-root td{padding:7px 6px;border-bottom:1px solid rgba(22,48,107,.6);vertical-align:middle;color:var(--tx)}
+#wdc-root tr.rw-blue td{background:rgba(59,130,246,.16)}
+#wdc-root tr.rw-blue td:first-child{box-shadow:inset 4px 0 var(--c2)}
+#wdc-root tr.rw-yellow td{background:rgba(245,158,11,.07)}
 #wdc-root tr.rw-yellow td:first-child{box-shadow:inset 4px 0 #f59e0b}
-#wdc-root td.nom{text-align:right;font-weight:700;font-size:14px;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
+#wdc-root td.nom{text-align:right;font-weight:700;font-size:15px;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
 #wdc-root tr.rw-blue td.nom{color:#93c5fd}#wdc-root tr.rw-yellow td.nom{color:#fde68a}
-#wdc-root td.nom .wl{font-size:11px;font-weight:600;color:#cfcbef;margin-top:2px}
+#wdc-root td.nom .wl{font-size:12px;font-weight:600;color:#c7d6f5;margin-top:2px}
 #wdc-root td.rek{white-space:nowrap;font-variant-numeric:tabular-nums}
 #wdc-root td.rek b{color:#fff;letter-spacing:.3px}
-#wdc-root .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#cfcbef;margin-bottom:10px;align-items:center}
+#wdc-root .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:#c7d6f5;margin-bottom:10px;align-items:center}
 #wdc-root .legend span{display:flex;align-items:center;gap:6px}
 #wdc-root .legend i{width:14px;height:14px;border-radius:4px;display:inline-block}
-#wdc-root a.ulink{color:#a78bfa;text-decoration:none;font-weight:600;cursor:pointer}
-#wdc-root a.ulink:hover{text-decoration:underline;color:#c4b5fd}
-#wdc-root .cp{border:0;background:none;color:#a78bfa;cursor:pointer;font-size:14px;padding:0 4px}
-#wdc-root .bd{display:inline-block;font-size:11px;border-radius:6px;padding:2px 7px;font-weight:600;white-space:nowrap}
-#wdc-root .bd.pend{background:#3a2a06;color:#fbbf24;border:1px solid #a16207}
-#wdc-root .bd.dbl{background:#3b0d12;color:#fca5a5;border:1px solid #ef4444}
-#wdc-root .bd.sp{background:#0a2230;color:#67e8f9;border:1px solid #0891b2}
-#wdc-root pre.risk{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,"Courier New",monospace;color:#fff;background:#0f0d22;border:1px solid #2a2650;border-radius:8px;padding:8px 10px}
+#wdc-root a.ulink{color:var(--c1);text-decoration:none;font-weight:700;cursor:pointer}
+#wdc-root a.ulink:hover{text-decoration:underline;color:#a5f3fc}
+#wdc-root .cp{border:0;background:none;color:var(--c3);cursor:pointer;font-size:14px;padding:0 4px}
+#wdc-root .bd{display:inline-block;font-size:11px;border-radius:6px;padding:2px 7px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+#wdc-root .bd.pend{background:rgba(58,42,6,.7);color:#fbbf24;border-color:#a16207}
+#wdc-root .bd.dbl{background:rgba(59,13,18,.7);color:#fca5a5;border-color:#ef4444}
+#wdc-root .bd.sp{background:rgba(10,34,48,.8);color:#67e8f9;border-color:#0891b2}
+#wdc-root .bd.web{background:rgba(5,11,29,.8);font:700 11px Orbitron,sans-serif;letter-spacing:.03em}
+#wdc-root .bd.on{color:var(--ok);border-color:#166534}
+#wdc-root .bd.off{color:var(--bad);border-color:#991b1b}
+#wdc-root .bd.warn{color:var(--warn);border-color:#a16207}
+#wdc-root .bd.run{color:#67e8f9;border-color:#0891b2}
+#wdc-root pre.risk{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 Consolas,"Courier New",monospace;color:#fff;background:#050b1d;border:1px solid var(--ln);border-radius:8px;padding:8px 10px}
 #wdc-root .pg{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap}
-#wdc-root .pg button{min-width:30px;height:30px;border-radius:7px;border:1px solid #2a2650;background:#14122c;color:#e9e7ff;cursor:pointer}
-#wdc-root .pg button.act{background:#7c3aed;border-color:#7c3aed}
+#wdc-root .pg button{min-width:30px;height:30px;border-radius:7px;border:1px solid var(--ln2);background:var(--pn);color:var(--tx);cursor:pointer}
+#wdc-root .pg button.act{background:linear-gradient(90deg,#0891b2,#2563eb);border-color:transparent}
+#wdc-root .pg button:disabled{opacity:.35;cursor:default}
 #wdc-root .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-#wdc-root .tab{padding:8px 16px;border-radius:9px;cursor:pointer;color:#cfcbef;border:1px solid #2a2650;background:#14122c;font-weight:600;font-size:13px}
-#wdc-root .tab.act{background:#7c3aed;border-color:#7c3aed;color:#fff}
+#wdc-root .tab{padding:8px 16px;border-radius:9px;cursor:pointer;color:#c7d6f5;border:1px solid var(--ln2);background:var(--pn);font:700 12px Orbitron,sans-serif;letter-spacing:.04em}
+#wdc-root .tab.act{background:linear-gradient(90deg,#0891b2,#2563eb);border-color:transparent;color:#fff;box-shadow:0 0 16px -4px rgba(34,211,238,.8)}
 #wdc-root .rsearch{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap;align-items:center}
 #wdc-root .rsearch input.txt{flex:1;min-width:200px;font-size:13px;padding:9px 10px}
-#wdc-root .rsearch select{font-size:13px;padding:8px}
-#wdc-root .rhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #2a2650;border-radius:12px;padding:12px;background:#0f0d22;margin-bottom:10px}
-#wdc-root .rhead b{color:#e9e7ff}
 #wdc-root .rmodes{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
 #wdc-root .rmodes button{flex:1;min-width:110px;padding:9px;border:0;border-radius:8px;color:#fff;font-weight:700;cursor:pointer;opacity:.4}
 #wdc-root .rmodes button.act{opacity:1}
-#wdc-root .btn.go{background:#16a34a;border-color:#16a34a;color:#fff}
 #wdc-root .busy{opacity:.55;pointer-events:none}
-#wdc-root .rst{font-size:12px;color:#a5d6a7;max-width:60%;text-align:right}
-#wdc-root .rlog div{padding:5px 2px;border-bottom:1px solid #1d1a3a;font-size:12px}
-#wdc-root .bd.on{color:#4ade80;border:1px solid #166534}
-#wdc-root .bd.off{color:#f87171;border:1px solid #991b1b}
-#wdc-root #r-hasil tr{cursor:pointer}
-#wdc-root .rstat{min-height:18px;font-size:13px;font-weight:600;color:#a5d6a7;margin:0 2px 8px}
-#wdc-root .rcard{border-color:#3b2f86}
-#wdc-root textarea.ata{width:100%;min-height:150px;margin-top:10px;background:#0b0a1a;color:#fff;border:1px solid #4c3fa0;border-radius:8px;padding:8px 10px;font:13px/1.5 Consolas,"Courier New",monospace;outline:none;resize:vertical}
-#wdc-root .bd.warn{color:#fbbf24;border:1px solid #a16207}
-#wdc-root input.pick{width:16px;height:16px;accent-color:#8b5cf6;cursor:pointer;vertical-align:middle}
-#wdc-root .ract{margin-left:6px;padding:3px 9px;border-radius:6px;border:1px solid #2a2650;background:#14122c;color:#e9e7ff;cursor:pointer;font-size:11px;font-weight:600}
-#wdc-root .ract:hover{background:#1f1b40}
+#wdc-root .rst{font-size:13px;color:#a5d6a7;max-width:60%;text-align:right}
+#wdc-root .rlog div{padding:5px 2px;border-bottom:1px solid rgba(22,48,107,.6);font-size:13px}
+#wdc-root textarea.ata{width:100%;min-height:150px;margin-top:10px;background:#050b1d;color:#fff;border:1px solid var(--ln2);border-radius:8px;padding:8px 10px;font:13px/1.5 Consolas,"Courier New",monospace;outline:none;resize:vertical}
+#wdc-root input.pick{width:16px;height:16px;accent-color:var(--c1);cursor:pointer;vertical-align:middle}
+#wdc-root .ract{margin-left:6px;padding:3px 9px;border-radius:6px;border:1px solid var(--ln2);background:var(--pn);color:var(--tx);cursor:pointer;font-size:12px;font-weight:700}
+#wdc-root .ract:hover{border-color:var(--c1)}
 #wdc-root .ract.del{border-color:#991b1b;color:#fca5a5}
-#wdc-root .rcard .busy .ract, #wdc-root .rcard.sibuk .ract{opacity:.45;pointer-events:none}
-#wdc-root .bd.run{color:#67e8f9;border:1px solid #0891b2}
-#wdc-root .radd{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #2a2650}
+#wdc-root .ract:disabled{opacity:.4;cursor:default}
+#wdc-root .bdet{margin-left:6px;padding:2px 10px;border-radius:6px;border:1px solid var(--c2);background:rgba(37,99,235,.15);color:var(--c3);cursor:pointer;font-size:12px;font-weight:700}
+#wdc-root .bdet.on{background:linear-gradient(90deg,#0891b2,#2563eb);border-color:transparent;color:#fff}
+#wdc-root tr.det-row>td{padding:0 0 12px;background:transparent}
+#wdc-root .det{border:1px solid var(--ln2);border-radius:12px;background:rgba(3,8,22,.92);padding:12px;margin-top:4px;box-shadow:0 0 20px -8px rgba(34,211,238,.5)}
+#wdc-root .dtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+#wdc-root .dtop b{font:800 15px Orbitron,sans-serif;color:#fff}
+#wdc-root .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:10px}
+#wdc-root .dbox{border:1px solid var(--ln);border-radius:10px;background:var(--pn);padding:10px;min-width:0;overflow-x:auto}
+#wdc-root .dbox.full{grid-column:1/-1}
+#wdc-root .dbox h4{margin:0 0 8px;font:800 12px Orbitron,sans-serif;letter-spacing:.05em;color:var(--c1)}
+#wdc-root .dbox td,#wdc-root .dbox th{padding:4px 6px;font-size:13px}
+#wdc-root .dbox td.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#wdc-root .dbox tr.tot td{font-weight:700;border-top:1px solid var(--ln2)}
+#wdc-root .dbox tr.hl td{background:rgba(34,211,238,.12)}
+#wdc-root table.kv td:first-child{color:var(--mu);white-space:nowrap;width:130px}
+#wdc-root .radd{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--ln2)}
 #wdc-root .radd select,#wdc-root .radd input.txt{flex:1;min-width:120px}
 #wdc-root .radd .btn{padding:6px 12px}
 #wdc-root .dbox h4 .ract{float:right;margin-top:-3px}
-#wdc-root .bdet{margin-left:6px;padding:2px 9px;border-radius:6px;border:1px solid #4c3fa0;background:#1f1b40;color:#c4b5fd;cursor:pointer;font-size:11px;font-weight:700}
-#wdc-root .bdet.on{background:#7c3aed;border-color:#7c3aed;color:#fff}
-#wdc-root tr.det-row>td{padding:0 0 10px;background:transparent}
-#wdc-root .det{border:1px solid #3b2f86;border-radius:12px;background:#0f0d22;padding:12px;margin-top:4px}
-#wdc-root .dtop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-#wdc-root .dtop b{font-size:15px;color:#fff}
-#wdc-root .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:10px}
-#wdc-root .dbox{border:1px solid #2a2650;border-radius:10px;background:#121029;padding:10px;min-width:0;overflow-x:auto}
-#wdc-root .dbox h4{margin:0 0 8px;font-size:13px;color:#c4b5fd}
-#wdc-root .dbox td,#wdc-root .dbox th{padding:4px 6px;font-size:12px}
-#wdc-root .dbox td.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#wdc-root .dbox tr.tot td{font-weight:700;border-top:1px solid #4c3fa0}
-#wdc-root .dbox tr.hl td{background:rgba(124,58,237,.18)}
-#wdc-root table.kv td:first-child{color:#a9a5d1;white-space:nowrap;width:120px}
-#wdc-fab{position:fixed;left:16px;bottom:16px;z-index:2147483000;display:none;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;border:1px solid #6d28d9;background:#1a1640;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+#wdc-root .totabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+#wdc-root .totabs button{padding:4px 11px;border-radius:999px;border:1px solid var(--ln2);background:var(--pn2);color:#c7d6f5;cursor:pointer;font:700 11px Orbitron,sans-serif}
+#wdc-root .totabs button.act{border-color:var(--c1);color:#fff;background:rgba(34,211,238,.18)}
+#wdc-root .tobar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+#wdc-root .tobar .txt{min-width:170px}
+#wdc-root .tohead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+#wdc-root .tohead b{font:800 14px Orbitron,sans-serif;color:#fff}#wdc-root .tohead span{color:var(--c3);font-size:13px}
+#wdc-root table.tosum{margin-bottom:10px;background:#050b1d}
+#wdc-root table.tosum td,#wdc-root table.tosum th{border:1px solid var(--ln);text-align:center;font-size:12px;white-space:nowrap}
+#wdc-root table.tosum th{color:var(--c3);text-transform:none}
+#wdc-root table.totik th{background:#0a1a44;color:#fff;text-transform:none;border:1px solid var(--ln);text-align:center;font-size:12px}
+#wdc-root table.totik td{border:1px solid rgba(22,48,107,.7);text-align:center;font-size:12px;white-space:nowrap}
+#wdc-root table.totik td:nth-child(2),#wdc-root table.totik td:nth-child(3){white-space:normal;min-width:160px}
+#wdc-root .neg{color:var(--bad)}#wdc-root .won{color:var(--ok);font-weight:700}#wdc-root .lose{color:var(--bad);font-weight:700}#wdc-root .prov{color:var(--c1);font-weight:700}
+#wdc-root .webs td{vertical-align:middle}
+#wdc-root .webs input.txt{width:100%}
+#wdc-root details.set>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px}
+#wdc-root details.set>summary::-webkit-details-marker{display:none}
+#wdc-root details.set>summary h3{margin:0;font:800 15px Orbitron,sans-serif;color:#c4b5fd}
+#wdc-root details.set>summary .btn:after{content:"▸ Tampilkan"}#wdc-root details.set[open]>summary .btn:after{content:"▾ Sembunyikan"}
+#wdc-root details.set[open]>summary{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--ln)}
+#wdc-fab{position:fixed;left:16px;bottom:16px;z-index:2147483000;display:none;align-items:center;gap:8px;padding:10px 16px;border-radius:999px;border:1px solid #22d3ee;background:#08112a;color:#fff;font:700 13px "Segoe UI",sans-serif;cursor:pointer;box-shadow:0 0 18px -4px rgba(34,211,238,.8)}
 #wdc-fab .dot{width:9px;height:9px;border-radius:50%;background:#888;display:inline-block}
-#wdc-fab .dot.on{background:#22c55e}
-#wdc-toast{position:fixed;right:20px;bottom:20px;z-index:2147483001;background:#1a1640;color:#fff;border:1px solid #6d28d9;border-radius:10px;padding:10px 14px;font:13px "Segoe UI",sans-serif;display:none}
+#wdc-fab .dot.on{background:#34d399}
+#wdc-toast{position:fixed;right:20px;bottom:20px;z-index:2147483001;background:#08112a;color:#fff;border:1px solid #22d3ee;border-radius:10px;padding:10px 14px;font:13px "Segoe UI",sans-serif;display:none;box-shadow:0 0 18px -4px rgba(34,211,238,.8)}
 `;
 document.head.appendChild(css);
 
@@ -7009,47 +7154,66 @@ document.head.appendChild(css);
 const root = document.createElement('div');
 root.id = 'wdc-root';
 root.innerHTML = `
+<div class="hero">
+  <div class="hero-sub">◆ MULTI WEB ◆</div>
+  <h1>WD CHECKER</h1>
+  <div class="hero-tag">WD PENDING · WIN/LOSE · TURN OVER · REKENING MEMBER · ADJUST BULK</div>
+  <span class="ver">v${VERSI}</span>
+</div>
+<div class="wrap">
 <div class="top">
-  <div class="grow"><h1>WD Checker <span class="ver">v${VERSI}</span></h1><p>Cek WD pending (tanpa confirm / reject) · Rekening Member</p></div>
+  <span id="c-webs" style="display:contents"></span>
+  <button class="chip add" id="c-add-web">＋ Tambah web</button>
+  <span class="grow"></span>
   <button class="pill stop" id="c-run" title="Auto refresh: klik untuk Start / Stop"><span class="dot"></span><span id="c-run-t">Auto refresh OFF</span></button>
-  <span class="pill">Refresh berikutnya: <span id="c-next">-</span></span>
-  <span class="pill">Tiap <input class="txt" id="c-int" type="number" min="5" max="300" style="width:62px;padding:2px 6px"> dtk</span>
+  <span class="pill">Berikutnya: <span id="c-next">-</span></span>
+  <span class="pill">Tiap <input class="txt" id="c-int" type="number" min="5" max="300" style="width:58px;padding:2px 6px"> dtk</span>
   <button class="ib" id="c-ref" title="Refresh sekarang">⟳</button>
   <button class="ib" id="c-min" title="Kecilkan">—</button>
 </div>
+
+<details class="pnl set" id="c-set">
+  <summary><h3>⚙ Pengaturan web</h3><small style="color:var(--mu)" id="c-set-info"></small><span class="grow"></span><span class="btn"></span></summary>
+  <div style="overflow-x:auto"><table class="webs"><thead><tr><th style="width:36px">On</th><th style="width:190px">Nama</th><th>Alamat</th><th>Status</th><th style="width:170px"></th></tr></thead><tbody id="c-web-body"></tbody></table></div>
+  <div class="rsearch"><input class="txt" id="c-web-url" placeholder="Alamat web, mis. https://ug3b-admin.com atau link halaman BO mana aja" autocomplete="off"><input class="txt" id="c-web-nama" placeholder="Nama (mis. MEGAWIN188)" style="flex:0 0 200px;min-width:160px" autocomplete="off"><button class="btn go" id="c-web-tambah">＋ Tambah</button></div>
+  <div class="hint">Semua web dibaca pakai login di Chrome profile ini: login dulu ke tiap BO di profile ini. Web yang statusnya <b style="color:var(--bad)">belum login</b> klik ↗ Login, login di situ, terus balik ke sini. Web yang login-nya cuma ada di profile lain nggak bisa ikut kebaca.</div>
+</details>
 
 <div class="tabs"><button class="tab act" data-view="wd">◷ WD Pending</button><button class="tab" data-view="rek">🏦 Rekening Member</button><button class="tab" data-view="adj" title="Ctrl+D">💸 Adjust Bulk</button></div>
 
 <div id="c-view-wd">
 <div class="pnl">
-  <div class="ph"><h3>◷ WD Pending <span style="color:#f87171" id="c-n">(0)</span> <span style="color:#fff">· Total Rp <span id="c-tot">0</span></span></h3><span class="grow"></span><small>Terakhir: <span id="c-last">-</span></small></div>
+  <div class="ph"><h3>◷ WD Pending <span style="color:var(--bad)" id="c-n">(0)</span> <span style="color:#fff">· Total Rp <span id="c-tot">0</span></span></h3><span class="grow"></span><small>Terakhir: <span id="c-last">-</span></small></div>
   <div class="legend"><span id="c-leg-b"></span><span id="c-leg-k"></span><span class="grow"></span>
-    <label class="ck"><input type="checkbox" id="c-only">Tampilkan cuma WD ≥ 2 juta</label></div>
-  <div style="overflow-x:auto"><table><thead><tr><th>Waktu</th><th>Username</th><th>Metode</th><th>No. Rekening</th><th style="text-align:right">Nominal</th><th>Status</th></tr></thead><tbody id="c-body"></tbody></table></div>
+    <select id="c-web-filter" title="Tampilkan web"></select>
+    <label class="ck"><input type="checkbox" id="c-only">Cuma WD ≥ 2 juta</label></div>
+  <div style="overflow-x:auto"><table><thead><tr><th>Waktu</th><th>Username</th><th>Metode</th><th>No. Rekening</th><th style="text-align:right">Nominal</th><th>Status</th><th>Web</th></tr></thead><tbody id="c-body"></tbody></table></div>
   <div class="pg"><span>Tampilkan</span><select id="c-per"><option>10</option><option>25</option><option>50</option></select><span class="grow"></span><span id="c-pg"></span></div>
-  <div class="hint">Baris <b style="color:#60a5fa">biru</b> = WD Rp 2.000.000 ke atas, otomatis nampilin win/lose per betting type, dipisah per provider (mis. PRAGMATIC +5.000.000 · PGSOFT +2.000.000; arahin kursor ke barisnya buat lihat turnover-nya) + TOTAL + TO member (Game Statement WIB, kemarin–hari ini). WD di bawah 2 juta nggak dicek member detail-nya. Klik username untuk buka Member details di tab baru. Badge <b style="color:#67e8f9">SPORT</b> = member ada taruhan sport.</div>
+  <div class="hint">Baris <b style="color:var(--c3)">biru</b> = WD Rp 2.000.000 ke atas, otomatis nampilin win/lose per betting type & provider + TOTAL + TO (Game Statement WIB, kemarin–hari ini). Klik <b>▸ Detail</b> buat info member, rekening (bisa langsung diubah), Game Statement & Turn Over lengkap. Kolom <b>Web</b> = asal WD-nya.</div>
 </div>
 
 <div class="pnl">
   <div class="ph"><div><h3>⚽ Cek Risky Level (Sport) <span style="color:#67e8f9" id="c-risk-n">(0)</span></h3><small id="c-risk-info">-</small></div><span class="grow"></span><button class="btn" id="c-risk-all">⧉ Copy semua</button></div>
-  <div style="overflow-x:auto"><table><thead><tr><th style="width:170px">ID</th><th>Format</th><th style="width:90px"></th></tr></thead><tbody id="c-risk-body"></tbody></table></div>
+  <div style="overflow-x:auto"><table><thead><tr><th style="width:190px">ID</th><th>Format</th><th style="width:90px"></th></tr></thead><tbody id="c-risk-body"></tbody></table></div>
 </div>
 </div>
 
 <div id="c-view-rek" style="display:none">
 <div class="pnl" style="padding:10px">
-  <div class="ph" style="margin-bottom:8px;padding-bottom:8px"><div><h3>🏦 Rekening Member (CS Tools)</h3><small>Panel CS Tools asli: tempel pesan staff, cari member, tambah / ganti / nonaktifin / hapus rekening. <span id="cs-info" style="color:#67e8f9"></span></small></div><span class="grow"></span><button class="btn" id="cs-reload">⟳ Muat ulang</button><button class="btn" id="cs-tab-baru">↗ Buka di tab baru</button></div>
+  <div class="ph" style="margin-bottom:8px;padding-bottom:8px"><div><h3>🏦 Rekening Member (CS Tools)</h3><small>Pilih web, terus pakai panel CS Tools-nya: tempel pesan staff, cari member, tambah / ganti / nonaktifin / hapus rekening. <span id="cs-info" style="color:#67e8f9"></span></small></div><span class="grow"></span>
+    <select id="cs-web" title="Web"></select><button class="btn" id="cs-reload">⟳ Muat ulang</button><button class="btn" id="cs-tab-baru">↗ Buka di tab baru</button></div>
   <div id="cs-wrap"></div>
+  <div class="hint">Kalau panelnya kosong / ditolak (BO-nya nggak ngizinin dibuka di dalam halaman lain), pakai <b>↗ Buka di tab baru</b>.</div>
 </div>
 </div>
 
 <div id="c-view-adj" style="display:none">
 <div class="pnl">
-  <div class="ph"><div><h3>💸 Adjust Bulk</h3><small>Adjust dari daftar <b>ID NOMINAL</b>, atau Deposit Biasa dari baris ber-TID · diproses satu-satu di belakang layar · buka cepat pakai <b>Ctrl+D</b></small></div><span class="grow"></span><span class="rst" id="a-st"></span></div>
+  <div class="ph"><div><h3>💸 Adjust Bulk · <span id="a-web"></span></h3><small>Adjust dari daftar <b>ID NOMINAL</b>, atau Deposit Biasa dari baris ber-TID · diproses satu-satu di belakang layar · buka cepat pakai <b>Ctrl+D</b> · cuma buat web yang lagi dibuka ini</small></div><span class="grow"></span><span class="rst" id="a-st"></span></div>
   <div class="rmodes" id="a-modes" style="margin-top:0">
-    <button data-j="dep" style="background:#16a34a">✍️ Adjust Deposit (saldo ditambah)</button>
+    <button data-j="dep" style="background:#059669">✍️ Adjust Deposit (saldo ditambah)</button>
     <button data-j="wd" style="background:#dc2626">💳 Adjust Withdrawal (saldo dikurangi)</button>
-    <button data-j="biasa" style="background:#7c3aed">📋 Deposit Biasa (ada TID / Reference)</button>
+    <button data-j="biasa" style="background:#2563eb">📋 Deposit Biasa (ada TID / Reference)</button>
   </div>
   <textarea id="a-paste" class="ata" spellcheck="false" placeholder="ID NOMINAL&#10;keleng1 50000&#10;budi88 125.000&#10;B88xxxxxxxx 1,5jt"></textarea>
   <div class="rsearch">
@@ -7063,9 +7227,10 @@ root.innerHTML = `
   <div style="overflow-x:auto"><table><thead><tr><th style="width:30px"><input type="checkbox" class="pick" id="a-all" title="Pilih semua"></th><th style="width:36px">#</th><th>ID (Username / User ID)</th><th style="text-align:right">Nominal</th><th>Reference / TID</th><th>Hasil</th></tr></thead><tbody id="a-body"></tbody></table></div>
   <div class="rsearch"><button class="btn go" id="a-go" style="flex:1;padding:10px">✅ Submit <span id="a-n">0</span> <span id="a-go-l">Adjust Deposit</span> · Rp <span id="a-tot">0</span></button><button class="btn" id="a-stop" style="display:none;border-color:#991b1b;color:#fca5a5">⏹ Stop setelah baris ini</button></div>
   <div class="hint" id="a-info"></div>
-  <div class="hint">Baris berstatus <b style="color:#fbbf24">Cek BO</b> berarti form sempat terkirim tapi hasilnya nggak jelas — baris itu nggak bisa dijalankan ulang dari sini, cek dulu di BO biar nggak dobel.</div>
+  <div class="hint">Baris berstatus <b style="color:var(--warn)">Cek BO</b> berarti form sempat terkirim tapi hasilnya nggak jelas — baris itu nggak bisa dijalankan ulang dari sini, cek dulu di BO biar nggak dobel.</div>
 </div>
 <div class="pnl"><div class="ph"><h3>🕘 Riwayat adjust (sesi ini)</h3></div><div class="rlog" id="a-log"><div class="empty">Belum ada</div></div></div>
+</div>
 </div>`;
 document.body.appendChild(root);
 
@@ -7076,75 +7241,292 @@ const toastEl = document.createElement('div'); toastEl.id = 'wdc-toast'; documen
 let toastT = null;
 function toast(t){ toastEl.textContent = t; toastEl.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => toastEl.style.display = 'none', 2500); }
 
+
+// ===== TAMPILAN WIN/LOSE + DETAIL =====
+const wlDari = r => { const pid = playerIdDari(r.key); return pid ? WL.get(kunci(r.site, pid)) : null; };
+function htmlSport(sp){
+  if(!sp) return '';
+  if(sp.err) return `<div class="wl" style="color:var(--bad)" title="${esc(sp.err)}">↳ detail sport gagal dimuat</div>`;
+  const st = Object.entries(sp.status).map(([k, n]) => n + ' ' + k).join(' · ') || '-';
+  const tip = sp.list.map(x => `#${x.tiket}  ${x.jam}  stake ${formatRibuan(Math.round(x.stake || 0))}  ${x.status}  ${fmtWL(x.menang)}`).join('\n')
+    + (sp.tiket && sp.list.length < sp.tiket ? `\n… cuma halaman 1 (${sp.list.length} dari ${sp.tiket} tiket)` : '');
+  return `<div class="wl" title="${esc(tip)}" style="cursor:help">↳ ${sp.tiket ?? sp.list.length} tiket · ${esc(st)}</div>`;
+}
+const wTeks = n => n == null ? '-' : `<b style="color:${n < 0 ? 'var(--bad)' : 'var(--ok)'}">${fmtWL(n)}</b>`;
+function htmlWL(r){
+  if(!wdBesar(r)) return '';
+  if(!playerIdDari(r.key)) return '<div class="wl" style="color:var(--bad)">link member nggak kebaca</div>';
+  const d = wlDari(r);
+  if(!d || d.st === 'load') return '<div class="wl">cek win/lose…</div>';
+  if(d.st === 'err') return `<div class="wl" style="color:var(--bad)" title="${esc(d.pesan)}">win/lose gagal dimuat</div>`;
+  const per = Object.entries(d.tipe || {}).map(([k, v]) =>
+    `<div class="wl">${esc(k)} ${wTeks(v)}</div>`
+    + (d.provWL && d.provWL[k] ? d.provWL[k].map(x => `<div class="wl" style="color:#93c5fd" title="Turnover ${esc(x.nama)}: ${formatRibuan(Math.round(x.to || 0)) || '0'}${x.kira ? ' · member masih main (kira-kira)' : ''}">↳ ${esc(x.nama)} ${x.kira ? '≈ ' : ''}${wTeks(x.wl)}</div>`).join('')
+       : d.prov && d.prov[k] && d.prov[k].length ? `<div class="wl" style="color:#93c5fd">↳ ${esc(d.prov[k].join(', '))}</div>` : '')
+    + (/SPORT/.test(k) ? htmlSport(d.sport) : '')
+  ).join('');
+  return `<div title="Game Statement ${esc(rangeWL())} (WIB)">${per || '<div class="wl">belum ada taruhan</div>'}</div>`
+       + `<div class="wl">TOTAL ${wTeks(d.total)}</div>`
+       + `<div class="wl" style="color:var(--mu)">TO ${formatRibuan(Math.round(d.to)) || '0'}</div>`;
+}
+
+// ---------- Turn Over (tampilan kayak halaman Turn Over BO) ----------
+const TOV = new Map();   // key baris -> {i, provider, sop, val, wls, sort, page, st, data, err, per}
+function toState(key){ if(!TOV.has(key)) TOV.set(key, {i:0, provider:'', sop:'ticket_id', val:'', wls:'0', sort:'', page:1, st:'', data:null, err:'', per:50}); return TOV.get(key); }
+async function toLoad(key){
+  const r = ROWS.find(x => x.key === key), s = toState(key), site = siteRow(key);
+  const d = r && wlDari(r), hr = d && d.st === 'ok' ? (d.harian || []).filter(x => x.url) : [];
+  if(!site || !hr[s.i]) return;
+  s.st = 'load'; s.err = ''; render();
+  try{
+    const {doc} = await toMinta(site, hr[s.i].url, {provider:s.provider, semua:!s.provider, sop:s.sop, val:s.val.trim(), wls:s.wls, sort:s.sort, page:s.page});
+    s.data = bacaTO(doc);
+    if(s.page === 1 && s.data.tik.length) s.per = s.data.tik.length;
+    s.st = 'ok';
+  }catch(e){ s.st = 'err'; s.err = e.message; }
+  render();
+}
+function selTO(baris, kolom){
+  return baris.map((t, i) => {
+    let c = '';
+    if(/^(won|win)$/i.test(t)) c = 'won'; else if(/^lose$/i.test(t)) c = 'lose'; else if(/^-[\d.,]+%?$/.test(t)) c = 'neg';
+    else if(i === 0 && /information/i.test(kolom || '')) c = 'prov';
+    return c ? `<span class="${c}">${esc(t)}</span>` : esc(t);
+  }).join('<br>');
+}
+function htmlTO(r, d){
+  const site = siteRow(r.key), hr = (d.harian || []).filter(x => x.url);
+  if(!hr.length) return '<div class="dbox full"><h4>🎟 Turn Over</h4><div class="empty">Nggak ada link Turn Over di Game Statement</div></div>';
+  const s = toState(r.key);
+  if(s.i >= hr.length) s.i = 0;
+  if(!s.st) setTimeout(() => { if(!toState(r.key).st) toLoad(r.key); }, 0);
+  const ctx = TOCTX.get(site.id + '|' + new URL(hr[s.i].url, site.origin + '/').href);
+  const k = esc(r.key);
+  const opt = (list, v) => list.map(o => `<option value="${esc(o.v)}"${String(o.v) === String(v) ? ' selected' : ''}>${esc(o.t)}</option>`).join('');
+  const prov = ctx && ctx.prov.length ? ctx.prov : [{v:'', t:'All Games'}];
+  const tabs = hr.map((x, i) => `<button data-toi="${i}" data-key="${k}" class="${i === s.i ? 'act' : ''}">${esc(x.tipe)} · ${esc(String(x.tgl).slice(5))}</button>`).join('');
+  const bar = `<div class="tobar">
+      <select data-to="provider" data-key="${k}" data-f="to-prov|${k}">${opt(prov, s.provider)}</select>
+      <select data-to="sop" data-key="${k}" data-f="to-sop|${k}">${opt(ctx ? ctx.sop : [{v:'ticket_id', t:'Ticket Id'}], s.sop)}</select>
+      ${s.sop === 'win_lose_status' && ctx && ctx.wls.length ? `<select data-to="wls" data-key="${k}" data-f="to-wls|${k}">${opt(ctx.wls, s.wls)}</select>`
+        : `<input class="txt" data-to="val" data-key="${k}" data-f="to-val|${k}" placeholder="Enter Ticket ID" value="${esc(s.val)}" autocomplete="off">`}
+      <select data-to="sort" data-key="${k}" data-f="to-sort|${k}">${opt(ctx && ctx.sort.length ? ctx.sort : [{v:'', t:'None Sorting'}], s.sort)}</select>
+      <button class="btn go" data-tocari="${k}">Search</button>
+      ${s.st === 'load' ? '<span class="bd run">⟳ memuat…</span>' : ''}</div>`;
+  let isi = '';
+  if(s.st === 'err') isi = `<div class="empty" style="color:var(--bad)">Gagal: ${esc(s.err)}</div>`;
+  else if(!s.data) isi = '<div class="empty">Memuat…</div>';
+  else {
+    const t = s.data;
+    const sum = t.sumH && t.sumV ? `<div style="overflow-x:auto"><table class="tosum"><thead><tr>${t.sumH.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody><tr>${t.sumV.map((v, i) => `<td${i === 0 ? ' style="font-weight:700"' : ''}>${/^-/.test(v) ? `<span class="neg">${esc(v)}</span>` : esc(v)}</td>`).join('')}</tr></tbody></table></div>` : '';
+    const pages = t.total && s.per ? Math.max(1, Math.ceil(t.total / s.per)) : 1;
+    const tik = t.tikH ? `<div style="overflow-x:auto"><table class="totik"><thead><tr>${t.tikH.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.tik.length ? t.tik.map(row => `<tr>${row.map((b, i) => `<td>${selTO(b, t.tikH[i])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${t.tikH.length}" class="empty">Nggak ada tiket</td></tr>`}</tbody></table></div>` : '<div class="empty">Tabel tiket nggak kebaca</div>';
+    const pg = pages > 1 ? `<div class="pg"><span class="grow"></span><span style="color:var(--mu)">Halaman ${s.page} / ${pages}${t.total != null ? ' · ' + formatRibuan(t.total) + ' tiket' : ''}</span>
+        <button data-topage="${s.page - 1}" data-key="${k}" ${s.page <= 1 ? 'disabled' : ''}>‹</button>
+        ${[...new Set([1, s.page - 1, s.page, s.page + 1, pages])].filter(p => p >= 1 && p <= pages).sort((a, b) => a - b).map(p => `<button data-topage="${p}" data-key="${k}" class="${p === s.page ? 'act' : ''}">${p}</button>`).join('')}
+        <button data-topage="${s.page + 1}" data-key="${k}" ${s.page >= pages ? 'disabled' : ''}>›</button></div>` : '';
+    isi = sum + tik + pg;
+  }
+  return `<div class="dbox full"><h4>🎟 Turn Over</h4>
+    <div class="tohead"><b>${esc((ctx && ctx.judul.split(/\s+/)[0]) || r.user || '')}</b><span>${esc(ctx ? ctx.judul.replace(/^\S+\s*/, '').replace(/\s+/g, ' ') : hr[s.i].tgl)}</span></div>
+    <div class="totabs">${tabs}</div>${bar}${isi}</div>`;
+}
+
+// ---------- rekening (aksi langsung, semua web) ----------
+const AKSI = new Map();   // site|pid -> {busy, pesan, err}
+const RKF = new Map();    // key baris -> isian form tambah {b, no, lama}
+function htmlRekAksi(r, site, pid, m){
+  const a = AKSI.get(kunci(site.id, pid)) || {}, k = esc(r.key);
+  const st = a.pesan ? `<div class="hint" style="margin:0 0 6px;font-weight:700;color:${a.err ? 'var(--bad)' : a.busy ? '#67e8f9' : 'var(--ok)'}">${esc(a.pesan)}</div>` : '';
+  if(m.st !== 'ok' && !m.banks) return st + '<div class="empty">Memuat…</div>';
+  if(!m.banks) return st + `<div class="empty">nggak kebaca${m.err ? ': ' + esc(m.err) : ''}</div>`;
+  const dis = a.busy ? ' disabled' : '';
+  const rows = m.banks.length ? `<table><thead><tr><th>Bank</th><th>Nomor</th><th>Nama</th><th>Status</th><th></th></tr></thead><tbody>${m.banks.map(b => `<tr${rkDigits(b.accNo) === r.rek ? ' class="hl"' : ''}>
+      <td>${esc(b.bankName)}</td><td>${esc(b.accNo)} <button class="cp" data-cp="${esc(b.accNo)}" title="Copy nomor">⧉</button></td><td>${esc(b.accName)}</td>
+      <td><span class="bd ${b.active ? 'on' : 'off'}">${b.active ? 'Active' : 'Inactive'}</span></td>
+      <td><div style="display:flex;gap:4px;flex-wrap:wrap"><button class="ract" style="margin:0" data-rka="toggle" data-key="${k}" data-fid="${esc(b.fundId)}"${dis}>${b.active ? '⛔ Nonaktifin' : '✅ Aktifin'}</button><button class="ract del" style="margin:0" data-rka="del" data-key="${k}" data-fid="${esc(b.fundId)}"${dis}>🗑 Hapus</button></div></td></tr>`).join('')}</tbody></table>`
+    : '<div class="empty">Belum ada rekening</div>';
+  const f = RKF.get(r.key) || {b:'', no:'', lama:''};
+  const op = m.opsi || {bank:[], ewallet:[]};
+  const o = (kind, x) => { const v = `${kind}::${x.value}::${x.name}`; return `<option value="${esc(v)}"${f.b === v ? ' selected' : ''}>${esc(x.name)}</option>`; };
+  const aktifLama = m.banks.filter(b => b.active);
+  const form = `<div class="radd${a.busy ? ' busy' : ''}">
+      <select data-rkf="b" data-key="${k}" data-f="rk-b|${k}"><option value="">-- Bank / e-wallet baru --</option><optgroup label="Bank">${op.bank.map(x => o('bank', x)).join('')}</optgroup><optgroup label="E-Wallet">${op.ewallet.map(x => o('ewallet', x)).join('')}</optgroup></select>
+      <input class="txt" data-rkf="no" data-key="${k}" data-f="rk-no|${k}" placeholder="Nomor rekening baru" inputmode="numeric" autocomplete="off" value="${esc(f.no)}">
+      <select data-rkf="lama" data-key="${k}" data-f="rk-lama|${k}" title="Rekening lama yang dinonaktifin sesudah yang baru masuk"><option value="">Tambah aja (yang lama dibiarin)</option>${aktifLama.map(b => `<option value="${esc(b.fundId)}"${f.lama === b.fundId ? ' selected' : ''}>Ganti: nonaktifin ${esc(b.bankName)} ${esc(b.accNo)}</option>`).join('')}</select>
+      <button class="btn go" data-rkadd="${k}">➕ Jalankan</button>
+    </div>`;
+  return st + rows + form;
+}
+function htmlDetail(r){
+  const site = siteRow(r.key), pid = playerIdDari(r.key);
+  if(!site || !pid) return '<div class="det"><div class="empty">Link member nggak kebaca, klik Refresh dulu</div></div>';
+  const d = wlDari(r), m = DET.get(kunci(site.id, pid)) || {};
+  const rb = n => n == null ? '-' : (formatRibuan(Math.round(n)) || '0');
+  const muat = '<div class="empty">Memuat…</div>';
+  const dg = v => rkDigits(v).replace(/^0+/, '');
+  let cocok = '';
+  if(m.st === 'ok' || m.banks){
+    if(!m.banks) cocok = `<span class="bd warn" title="${esc(m.err || '')}">Bank Listing nggak kebaca</span>`;
+    else if(r.rek){
+      const x = m.banks.find(y => dg(y.accNo) === dg(r.rek));
+      cocok = !x ? '<span class="bd off">⚠ Rekening WD nggak ada di Bank Listing</span>'
+        : x.active ? `<span class="bd on">✓ Rekening WD terdaftar & Active (${esc(x.bankName)})</span>`
+        : '<span class="bd warn">⚠ Rekening WD terdaftar tapi Inactive</span>';
+    }
+  }
+  const info = `<div class="dbox"><h4>👤 Member</h4><table class="kv">
+      <tr><td>Web</td><td>${chipWeb(site.id)}</td></tr>
+      <tr><td>Username</td><td><b>${esc(r.user || '-')}</b></td></tr>
+      <tr><td>Agent ID</td><td>${esc(m.agent || (d && d.sport && d.sport.agent) || '-')} <span class="hint">· ID BO ${esc(pid)}</span></td></tr>
+      <tr><td>Account Name</td><td>${m.st === 'ok' ? esc(m.nama || '-') : '…'}</td></tr>
+      <tr><td>Transaction ID</td><td>${esc(r.trx || '-')}</td></tr>
+      <tr><td>Waktu</td><td>${esc(r.waktu || '-')}</td></tr>
+      <tr><td>WD</td><td><b>Rp ${r.nominal == null ? '-' : formatRibuan(r.nominal)}</b> · ${esc(r.metodeTxt || '-')}</td></tr>
+      <tr><td>Rekening tujuan</td><td><b>${esc(r.rek || '-')}</b> ${esc(r.rekNama || '')}<div style="margin-top:4px">${cocok}</div></td></tr>
+    </table></div>`;
+  const rek = `<div class="dbox"><h4>🏦 Rekening member <button class="ract" data-csu="${esc(r.key)}" title="Buka member ini di panel CS Tools web ${esc(site.nama)}">↗ CS Tools</button></h4>${htmlRekAksi(r, site, pid, m)}</div>`;
+  let st = muat, prov = '', to = '';
+  if(d && d.st === 'err') st = `<div class="empty" style="color:var(--bad)">Gagal: ${esc(d.pesan)}</div>`;
+  else if(d && d.st === 'ok'){
+    const hr = d.harian || [];
+    st = hr.length ? `<table><thead><tr><th>Tanggal</th><th>Betting Type</th><th style="text-align:right">Turnover</th><th style="text-align:right">Win/Lose</th></tr></thead><tbody>${hr.map(x => `<tr><td>${esc(x.tgl)}</td><td>${esc(x.tipe)}</td><td class="r">${rb(x.to)}</td><td class="r">${wTeks(x.wl)}</td></tr>`).join('')}
+      <tr class="tot"><td colspan="2">TOTAL</td><td class="r">${rb(d.to)}</td><td class="r">${wTeks(d.total)}</td></tr></tbody></table>` : '<div class="empty">Belum ada taruhan</div>';
+    const pr = Object.entries(d.provWL || {}).flatMap(([kk, a]) => a.map(x => ({kk, ...x})));
+    const sisa = Object.entries(d.prov || {}).filter(([kk, a]) => !(d.provWL || {})[kk] && a.length);
+    if(pr.length || sisa.length) prov = `<div class="dbox"><h4>🎰 Per provider</h4><table><thead><tr><th>Betting Type</th><th>Provider</th><th style="text-align:right">Turnover</th><th style="text-align:right">Win/Lose</th></tr></thead><tbody>`
+      + pr.map(x => `<tr><td>${esc(x.kk)}</td><td>${esc(x.nama)}</td><td class="r">${rb(x.to)}</td><td class="r">${x.kira ? '≈ ' : ''}${wTeks(x.wl)}</td></tr>`).join('')
+      + sisa.map(([kk, a]) => `<tr><td>${esc(kk)}</td><td colspan="3">${esc(a.join(', '))} <span class="hint">(rincian nggak tersedia)</span></td></tr>`).join('')
+      + '</tbody></table></div>';
+    to = htmlTO(r, d);
+  }
+  return `<div class="det">
+    <div class="dtop"><b>DETAIL ${esc(r.user || '')}</b>${chipWeb(site.id)}<span class="hint" style="margin:0">Game Statement ${esc(rangeWL())} (WIB)</span><span class="grow"></span>
+      <button class="btn" data-dre="${esc(r.key)}">⟳ Cek ulang</button><button class="btn" data-dmd="${esc(r.key)}">↗ Member details</button><button class="btn" data-det="${esc(r.key)}">✕ Tutup</button></div>
+    <div class="dgrid">${info}${rek}<div class="dbox"><h4>📊 Game Statement</h4>${st}</div>${prov}${to}</div></div>`;
+}
+
+let RISK_LIST = [];
+function daftarRisk(){
+  const seen = new Set(), out = [];
+  ROWS.filter(wdBesar).forEach(r => {
+    const pid = playerIdDari(r.key); if(!pid) return;
+    const k = kunci(r.site, pid); if(seen.has(k)) return;
+    const d = WL.get(k); if(!d || d.st !== 'ok' || !d.adaSport) return;
+    seen.add(k);
+    const sp = d.sport || {}, id = sp.agent || pid;
+    out.push({user: r.user, site: r.site, id, err: sp.err || '', teks: teksRisk(id, sp.jenis)});
+  });
+  return out;
+}
+
 // ===== RENDER =====
 let ROWS = [], page = 1, lastScan = null;
 const jamSaja = w => { const m = String(w).match(/\d{1,2}:\d{2}(:\d{2})?/); return m ? m[0] : w; };
 const rp = v => 'Rp ' + (formatRibuan(v) || '0');
 function badgeSport(r){
-  const d = wdBesar(r) ? WL.get(playerIdDari(r.key)) : null;
+  const d = wdBesar(r) ? wlDari(r) : null;
   return d && d.st === 'ok' && d.adaSport ? '<span class="bd sp">SPORT</span> ' : '';
 }
+const ST_LABEL = {ok:'OK', load:'memuat…', login:'belum login', err:'error'};
+function renderWebs(){
+  const n = id => ROWS.filter(r => r.site === id).length;
+  $('#c-webs').innerHTML = SITES.map(s => {
+    const t = ST.get(s.id) || {};
+    return `<button class="chip${cfg.web === s.id ? ' act' : ''}${s.off ? ' busy' : ''}" data-web="${esc(s.id)}" title="${esc(s.origin)}${t.pesan ? ' · ' + esc(t.pesan) : ''}"><i class="${esc(t.st || '')}"></i>${esc(s.nama)}${s.off ? ' <small>off</small>' : t.st === 'ok' ? ` <small>${n(s.id)}</small>` : t.st ? ` <small>${esc(ST_LABEL[t.st] || '')}</small>` : ''}</button>`;
+  }).join('');
+  const f = $('#c-web-filter'), lama = cfg.web || '';
+  f.innerHTML = '<option value="">Semua web</option>' + SITES.filter(s => !s.off).map(s => `<option value="${esc(s.id)}">${esc(s.nama)}</option>`).join('');
+  f.value = lama; if(f.value !== lama) cfg.web = '';
+  const cs = $('#cs-web'), lamaCs = cs.value || location.origin;
+  cs.innerHTML = SITES.map(s => `<option value="${esc(s.id)}">${esc(s.nama)}</option>`).join('');
+  cs.value = lamaCs; if(!cs.value && SITES[0]) cs.value = SITES[0].id;
+  const set = $('#c-set');
+  $('#c-set-info').textContent = `${SITES.filter(s => !s.off).length} web aktif · ${SITES.filter(s => (ST.get(s.id) || {}).st === 'login').length} belum login`;
+  if(set.open && !$('#c-web-body').contains(document.activeElement)){
+    $('#c-web-body').innerHTML = SITES.map((s, i) => {
+      const t = ST.get(s.id) || {};
+      return `<tr><td><input type="checkbox" class="pick" data-won="${i}" ${s.off ? '' : 'checked'}></td>
+        <td><input class="txt" data-wnama="${i}" value="${esc(s.nama)}"></td>
+        <td style="font-size:12px;color:var(--mu)">${esc(s.origin)}${s.lokal ? ' <span class="bd run">web ini</span>' : ''} <span class="bd">${s.jenis.toUpperCase()}</span></td>
+        <td>${t.st ? `<span class="bd ${t.st === 'ok' ? 'on' : t.st === 'load' ? 'warn' : 'off'}" title="${esc(t.pesan || '')}">${esc(ST_LABEL[t.st])}</span>` : '-'}${t.st === 'err' ? `<div class="hint" style="margin:2px 0 0">${esc((t.pesan || '').slice(0, 80))}</div>` : ''}</td>
+        <td style="white-space:nowrap"><button class="ract" data-wbuka="${i}">↗ ${t.st === 'login' ? 'Login' : 'Buka'}</button>${s.lokal ? '' : `<button class="ract del" data-whapus="${i}">🗑</button>`}</td></tr>`;
+    }).join('');
+  }
+}
 function render(){
-  const besar = ROWS.filter(wdBesar), kecil = ROWS.filter(r => !wdBesar(r));
+  renderWebs();
+  const semua = cfg.web ? ROWS.filter(r => r.site === cfg.web) : ROWS;
+  const besar = semua.filter(wdBesar), kecil = semua.filter(r => !wdBesar(r));
   const jml = l => l.reduce((s, r) => s + (r.nominal || 0), 0);
-  $('#c-n').textContent = '(' + ROWS.length + ')';
-  $('#c-tot').textContent = formatRibuan(jml(ROWS)) || '0';
-  $('#c-leg-b').innerHTML = `<i style="background:#3b82f6"></i>≥ ${rp(BATAS)}: <b>${besar.length}</b> · ${rp(jml(besar))}`;
+  $('#c-n').textContent = '(' + semua.length + ')';
+  $('#c-tot').textContent = formatRibuan(jml(semua)) || '0';
+  $('#c-leg-b').innerHTML = `<i style="background:var(--c2)"></i>≥ ${rp(BATAS)}: <b>${besar.length}</b> · ${rp(jml(besar))}`;
   $('#c-leg-k').innerHTML = `<i style="background:#f59e0b"></i>Di bawah 2 juta: <b>${kecil.length}</b> · ${rp(jml(kecil))}`;
   $('#c-last').textContent = lastScan ? jam(lastScan) : '-';
 
-  const tampil = cfg.only ? besar : ROWS;
+  const tampil = cfg.only ? besar : semua;
   const per = cfg.perPage, pages = Math.max(1, Math.ceil(tampil.length / per));
   if(page > pages) page = pages;
   const slice = tampil.slice((page - 1) * per, page * per);
-  const isian = [...$('#c-body').querySelectorAll('.radd')].map(b => ({pid:b.dataset.pid, b:b.querySelector('.rk-b').value, no:b.querySelector('.rk-no').value, lama:b.querySelector('.rk-lama').value}));
-  const fk = document.activeElement, fkPid = fk && fk.closest && fk.closest('.radd') ? fk.closest('.radd').dataset.pid : null, fkCls = fkPid ? fk.className.split(' ').find(c => /^rk-/.test(c)) : '';
-  $('#c-body').innerHTML = slice.length ? slice.map(r => {
-    const u = ANCHORS.has(r.key) ? `<a class="ulink" data-key="${esc(r.key)}" title="Buka member details (tab baru)">${esc(r.user || '-')}</a>` : esc(r.user || '-');
-    return `<tr class="${wdBesar(r) ? 'rw-blue' : 'rw-yellow'}">
-      <td>${esc(jamSaja(r.waktu))}</td><td>${u}${playerIdDari(r.key) ? ` <button class="cp" data-rk="${esc(r.key)}" title="Buka di Rekening Member (CS Tools)">🏦</button>` : ''}</td>
-      <td title="${esc(r.metodeTxt)}">${esc(r.gw || r.metodeTxt.slice(0, 20) || '-')}</td>
-      <td class="rek">${r.rek ? `<b>${esc(r.rek)}</b> <button class="cp" data-cp="${esc(r.rek)}" title="Copy nomor rekening">⧉</button>` : '<span style="color:#7d79a8">-</span>'}${r.rekNama ? `<div class="hint" style="margin:1px 0 0">${esc(r.rekNama)}</div>` : ''}</td>
-      <td class="nom">Rp ${r.nominal == null ? '-' : formatRibuan(r.nominal)}${htmlWL(r)}</td>
-      <td>${r.dbl ? '<span class="bd dbl">DOUBLE CONFIRM</span> ' : ''}${badgeSport(r)}<span class="bd pend" title="${esc(r.statusTxt)}">${esc((r.statusTxt || 'Pending').slice(0, 24))}</span><button class="bdet${OPEN.has(r.key) ? ' on' : ''}" data-det="${esc(r.key)}">${OPEN.has(r.key) ? '▾' : '▸'} Detail</button></td></tr>`
-      + (OPEN.has(r.key) ? `<tr class="det-row"><td colspan="6">${htmlDetail(r)}</td></tr>` : '');
-  }).join('') : `<tr><td colspan="6" class="empty">${cfg.only ? 'Nggak ada WD pending ≥ 2 juta' : 'Nggak ada WD pending'}</td></tr>`;
-
-  isian.forEach(x => {
-    const b = [...$('#c-body').querySelectorAll('.radd')].find(y => y.dataset.pid === x.pid); if(!b) return;
-    const set = (c, v) => { const el = b.querySelector(c); if(el && v != null && [...(el.options || [{value:v}])].some(o => o.value === v)) el.value = v; };
-    set('.rk-b', x.b); set('.rk-lama', x.lama); b.querySelector('.rk-no').value = x.no;
-  });
-  if(fkPid){ const b = [...$('#c-body').querySelectorAll('.radd')].find(y => y.dataset.pid === fkPid); const el = b && fkCls && b.querySelector('.' + fkCls); if(el) el.focus({preventScroll:true}); }
+  // dropdown di tabel lagi dibuka -> tabel jangan dibangun ulang dulu (biar dropdown nggak ketutup)
+  const act = document.activeElement, body = $('#c-body');
+  if(act && act.tagName === 'SELECT' && body.contains(act)){ renderNanti = true; }
+  else {
+    const fk = act && body.contains(act) && act.dataset && act.dataset.f ? {f:act.dataset.f, a:act.selectionStart, b:act.selectionEnd} : null;
+    body.innerHTML = slice.length ? slice.map(r => {
+      const u = ANCHORS.has(r.key) ? `<a class="ulink" data-key="${esc(r.key)}" title="Buka member details (tab baru)">${esc(r.user || '-')}</a>` : esc(r.user || '-');
+      return `<tr class="${wdBesar(r) ? 'rw-blue' : 'rw-yellow'}">
+        <td>${esc(jamSaja(r.waktu))}</td><td>${u}${playerIdDari(r.key) ? ` <button class="cp" data-rk="${esc(r.key)}" title="Buka di Rekening Member (CS Tools)">🏦</button>` : ''}</td>
+        <td title="${esc(r.metodeTxt)}">${esc(r.gw || r.metodeTxt.slice(0, 20) || '-')}</td>
+        <td class="rek">${r.rek ? `<b>${esc(r.rek)}</b> <button class="cp" data-cp="${esc(r.rek)}" title="Copy nomor rekening">⧉</button>` : '<span style="color:var(--dim)">-</span>'}${r.rekNama ? `<div class="hint" style="margin:1px 0 0">${esc(r.rekNama)}</div>` : ''}</td>
+        <td class="nom">Rp ${r.nominal == null ? '-' : formatRibuan(r.nominal)}${htmlWL(r)}</td>
+        <td>${r.dbl ? '<span class="bd dbl">DOUBLE CONFIRM</span> ' : ''}${badgeSport(r)}<span class="bd pend" title="${esc(r.statusTxt)}">${esc((r.statusTxt || 'Pending').slice(0, 24))}</span><button class="bdet${OPEN.has(r.key) ? ' on' : ''}" data-det="${esc(r.key)}">${OPEN.has(r.key) ? '▾' : '▸'} Detail</button></td>
+        <td>${chipWeb(r.site)}</td></tr>`
+        + (OPEN.has(r.key) ? `<tr class="det-row"><td colspan="7">${htmlDetail(r)}</td></tr>` : '');
+    }).join('') : `<tr><td colspan="7" class="empty">${cfg.only ? 'Nggak ada WD pending ≥ 2 juta' : 'Nggak ada WD pending'}</td></tr>`;
+    if(fk){ const el = [...body.querySelectorAll('[data-f]')].find(x => x.dataset.f === fk.f); if(el){ el.focus({preventScroll:true}); try{ if(fk.a != null) el.setSelectionRange(fk.a, fk.b); }catch(e){} } }
+  }
   const s = Math.max(1, Math.min(page - 2, pages - 4)), e = Math.min(pages, s + 4);
   let h = `<button data-p="${page - 1}" ${page <= 1 ? 'disabled' : ''}>‹</button>`;
   for(let i = s; i <= e; i++) h += `<button data-p="${i}" class="${i === page ? 'act' : ''}">${i}</button>`;
   h += `<button data-p="${page + 1}" ${page >= pages ? 'disabled' : ''}>›</button>`;
   $('#c-pg').innerHTML = h;
 
-  // risky level
-  RISK_LIST = daftarRisk();
-  const belum = [...new Set(besar.map(r => playerIdDari(r.key)).filter(Boolean))].filter(p => { const d = WL.get(p); return !d || d.st === 'load'; }).length;
+  RISK_LIST = daftarRisk().filter(x => !cfg.web || x.site === cfg.web);
+  const belum = [...new Set(besar.map(r => playerIdDari(r.key) && kunci(r.site, playerIdDari(r.key))).filter(Boolean))].filter(k => { const d = WL.get(k); return !d || d.st === 'load'; }).length;
   $('#c-risk-n').textContent = '(' + RISK_LIST.length + ')';
   $('#c-risk-info').textContent = belum ? `masih ngecek ${belum} member…` : 'Game Statement ' + rangeWL() + ' (WIB) · cuma WD ≥ 2 juta';
   $('#c-risk-all').style.display = RISK_LIST.length > 1 ? '' : 'none';
   $('#c-risk-body').innerHTML = RISK_LIST.length ? RISK_LIST.map((x, i) => `<tr>
-      <td style="vertical-align:top"><b>${esc(x.user)}</b><div class="hint" style="margin:2px 0 0">${esc(x.id)}</div></td>
-      <td><pre class="risk">${esc(x.teks)}</pre>${x.err ? `<div class="hint" style="color:#f87171">jenis sport nggak kebaca: ${esc(x.err)}</div>` : ''}</td>
+      <td style="vertical-align:top"><b>${esc(x.user)}</b> ${chipWeb(x.site)}<div class="hint" style="margin:2px 0 0">${esc(x.id)}</div></td>
+      <td><pre class="risk">${esc(x.teks)}</pre>${x.err ? `<div class="hint" style="color:var(--bad)">jenis sport nggak kebaca: ${esc(x.err)}</div>` : ''}</td>
       <td style="vertical-align:top"><button class="btn" data-copy="${i}">⧉ Copy</button></td></tr>`).join('')
     : `<tr><td colspan="3" class="empty">${belum ? 'Lagi ngecek Game Statement member…' : 'Nggak ada member WD ≥ 2 juta yang main sport'}</td></tr>`;
 }
+let renderNanti = false;
+root.addEventListener('focusout', () => { if(renderNanti) setTimeout(() => { if(renderNanti && !(document.activeElement && document.activeElement.tagName === 'SELECT' && $('#c-body').contains(document.activeElement))){ renderNanti = false; render(); } }, 50); });
 
-// ===== REFRESH =====
+// ===== REFRESH (semua web barengan) =====
 let aktif = false, timer = null, nextAt = 0, sibuk = false;
-async function refresh(klik){
+async function refresh(){
   if(sibuk) return;
   sibuk = true;
   try{
-    if(klik){ klikSearch(); await sleep(2000); }
-    ROWS = scan(); lastScan = new Date();
-    render();
-    cekWL();   // jalan di belakang, nggak ditunggu
+    const list = SITES.filter(s => !s.off);
+    list.forEach(s => { if(!ST.has(s.id)) ST.set(s.id, {st:'load'}); });
+    renderWebs();
+    // tiap web yang udah kebaca langsung ditampilin (web yang lemot nggak nahan yang lain)
+    await Promise.all(list.map(async s => {
+      let rows = [];
+      try{ rows = await ambilWD(s); ST.set(s.id, {st:'ok', n:rows.length, t:Date.now()}); }
+      catch(e){ ST.set(s.id, {st: /sesi BO habis/.test(e.message) ? 'login' : 'err', pesan:e.message, t:Date.now()}); }
+      ROWS = ROWS.filter(r => r.site !== s.id).concat(rows).sort((a, b) => String(b.waktu).localeCompare(String(a.waktu)));
+      lastScan = new Date();
+      render();
+      cekWL();   // jalan di belakang, nggak ditunggu
+    }));
+    ROWS = ROWS.filter(r => list.some(s => s.id === r.site));
   } finally { sibuk = false; }
 }
 function renderRun(){
@@ -7156,9 +7538,9 @@ function jadwal(){
   clearTimeout(timer);
   if(!aktif) return;
   nextAt = Date.now() + cfg.interval * 1000;
-  timer = setTimeout(async () => { await refresh(true); jadwal(); }, cfg.interval * 1000);
+  timer = setTimeout(async () => { await refresh(); jadwal(); }, cfg.interval * 1000);
 }
-function mulai(){ aktif = true; renderRun(); refresh(true).then(jadwal); }
+function mulai(){ aktif = true; renderRun(); refresh().then(jadwal); }
 function matikan(pesan){ aktif = false; clearTimeout(timer); timer = null; nextAt = 0; renderRun(); if(pesan) toast(pesan); }
 setInterval(() => {
   const el = $('#c-next'); if(!el) return;
@@ -7169,7 +7551,7 @@ setInterval(() => {
 
 // ===== EVENT =====
 $('#c-run').addEventListener('click', () => { aktif ? matikan() : mulai(); });
-$('#c-ref').addEventListener('click', async () => { if(sibuk){ toast('Lagi memuat…'); return; } await refresh(true); toast('Tabel di-refresh'); });
+$('#c-ref').addEventListener('click', async () => { if(sibuk){ toast('Lagi memuat…'); return; } await refresh(); toast('Semua web di-refresh'); });
 $('#c-int').value = cfg.interval;
 $('#c-int').addEventListener('change', e => {
   cfg.interval = Math.max(5, Math.min(300, parseInt(e.target.value) || 10));
@@ -7180,41 +7562,77 @@ $('#c-only').checked = cfg.only;
 $('#c-only').addEventListener('change', e => { cfg.only = e.target.checked; saveCfg(); page = 1; render(); });
 $('#c-per').value = String(cfg.perPage);
 $('#c-per').addEventListener('change', e => { cfg.perPage = +e.target.value; saveCfg(); page = 1; render(); });
+$('#c-web-filter').addEventListener('change', e => { cfg.web = e.target.value; saveCfg(); page = 1; render(); });
 $('#c-pg').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if(!b || b.disabled) return; page = +b.dataset.p; render(); });
+// chip web: klik = filter web itu (klik lagi = semua web)
+$('#c-webs').addEventListener('click', e => { const b = e.target.closest('[data-web]'); if(!b) return; cfg.web = cfg.web === b.dataset.web ? '' : b.dataset.web; saveCfg(); page = 1; render(); });
+$('#c-add-web').addEventListener('click', () => { $('#c-set').open = true; renderWebs(); setTimeout(() => $('#c-web-url').focus(), 30); });
+$('#c-set').addEventListener('toggle', () => renderWebs());
+function tambahWeb(){
+  let u;
+  try{ u = new URL(/^https?:\/\//i.test($('#c-web-url').value.trim()) ? $('#c-web-url').value.trim() : 'https://' + $('#c-web-url').value.trim()); }catch(e){ toast('Alamat web nggak valid'); return; }
+  if(!/admin|backoffice/i.test(u.hostname)){ toast('Alamat BO harus ada kata "admin" / "backoffice"'); return; }
+  if(SITES.some(s => s.origin === u.origin)){ toast('Web itu udah ada'); return; }
+  SITES.push({id:u.origin, origin:u.origin, nama:($('#c-web-nama').value.trim() || u.hostname.split('.')[0]).toUpperCase().slice(0, 20), off:false, lokal:false, jenis:jenisSitus(u.hostname)});
+  simpanSites(); $('#c-web-url').value = ''; $('#c-web-nama').value = '';
+  renderWebs(); toast('Web ditambah: ' + u.hostname); refresh();
+}
+$('#c-web-tambah').addEventListener('click', tambahWeb);
+$('#c-web-url').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); tambahWeb(); } });
+$('#c-web-nama').addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); tambahWeb(); } });
+$('#c-web-body').addEventListener('change', e => {
+  const on = e.target.closest('[data-won]'), nm = e.target.closest('[data-wnama]');
+  if(on){ const s = SITES[+on.dataset.won]; if(s){ s.off = !on.checked; simpanSites(); if(s.off) ROWS = ROWS.filter(r => r.site !== s.id); render(); refresh(); } }
+  if(nm){ const s = SITES[+nm.dataset.wnama]; if(s){ s.nama = (nm.value.trim() || s.nama).toUpperCase().slice(0, 20); simpanSites(); render(); } }
+});
+$('#c-web-body').addEventListener('click', e => {
+  const bk = e.target.closest('[data-wbuka]'), hp = e.target.closest('[data-whapus]');
+  if(bk){ const s = SITES[+bk.dataset.wbuka]; if(s) window.open(s.origin + INSTANT(s), '_blank'); }
+  if(hp){ const s = SITES[+hp.dataset.whapus]; if(s && window.confirm(`Hapus web ${s.nama} (${s.origin}) dari daftar?`)){ SITES.splice(+hp.dataset.whapus, 1); simpanSites(); ROWS = ROWS.filter(r => r.site !== s.id); ST.delete(s.id); TOK.delete(s.id); render(); } }
+});
+// sesudah login di tab lain, balik ke tab ini -> langsung refresh
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && [...ST.values()].some(t => t.st === 'login')){ TOK.clear(); refresh(); } });
+
 $('#c-body').addEventListener('click', async e => {
-  const ra = e.target.closest('[data-rka]');
-  if(ra){ if(!ra.disabled) rkJalan(ra.dataset.pid, ra.dataset.rka, ra.dataset.fid); return; }
-  const ad = e.target.closest('.rk-add');
-  if(ad){ rkKirimForm(ad.closest('.radd')); return; }
-  const cu = e.target.closest('[data-csu]');
-  if(cu){ csCari(cu.dataset.csu, 'username'); return; }
-  const dt = e.target.closest('[data-det]');
-  if(dt){
-    const k = dt.dataset.det;
+  const g = sel => e.target.closest(sel);
+  let b;
+  if((b = g('[data-rka]'))){ if(!b.disabled) rkJalan(b.dataset.key, b.dataset.rka, b.dataset.fid); return; }
+  if((b = g('[data-rkadd]'))){ rkKirimForm(b.dataset.rkadd); return; }
+  if((b = g('[data-csu]'))){ const r = ROWS.find(x => x.key === b.dataset.csu); if(r) csCari(r.site, r.user, 'username'); return; }
+  if((b = g('[data-toi]'))){ const s = toState(b.dataset.key); s.i = +b.dataset.toi; s.page = 1; s.provider = ''; s.data = null; toLoad(b.dataset.key); return; }
+  if((b = g('[data-tocari]'))){ const s = toState(b.dataset.tocari); s.page = 1; toLoad(b.dataset.tocari); return; }
+  if((b = g('[data-topage]'))){ if(b.disabled) return; const s = toState(b.dataset.key); s.page = +b.dataset.topage; toLoad(b.dataset.key); return; }
+  if((b = g('[data-det]'))){
+    const k = b.dataset.det;
     if(OPEN.has(k)) OPEN.delete(k);
-    else { OPEN.add(k); const pid = playerIdDari(k); if(pid){ muatDetail(pid); cekWL(); } }
+    else { OPEN.add(k); const site = siteRow(k), pid = playerIdDari(k); if(site && pid){ muatDetail(site, pid); cekWL(); } }
     render(); return;
   }
-  const re = e.target.closest('[data-dre]');
-  if(re){ const pid = playerIdDari(re.dataset.dre); if(pid){ WL.delete(pid); muatDetail(pid, true); render(); cekWL(); toast('Cek ulang ' + pid + '…'); } return; }
-  const md = e.target.closest('[data-dmd]');
-  if(md){ const m = ANCHORS.get(md.dataset.dmd); if(m && m.href) window.open(m.href, '_blank'); return; }
-  const cp = e.target.closest('[data-cp]');
-  if(cp){ await salin(cp.dataset.cp); toast('Nomor rekening tercopy: ' + cp.dataset.cp); return; }
-  const bk = e.target.closest('[data-rk]');
-  if(bk){
-    const r = ROWS.find(x => x.key === bk.dataset.rk);
-    if(r && r.user) csCari(r.user, 'username');
-    return;
-  }
-  const a = e.target.closest('a.ulink'); if(!a) return;
+  if((b = g('[data-dre]'))){ const site = siteRow(b.dataset.dre), pid = playerIdDari(b.dataset.dre); if(site && pid){ WL.delete(kunci(site.id, pid)); TOV.delete(b.dataset.dre); muatDetail(site, pid, true); render(); cekWL(); toast('Cek ulang ' + pid + '…'); } return; }
+  if((b = g('[data-dmd]'))){ const m = ANCHORS.get(b.dataset.dmd); if(m && m.href) window.open(m.href, '_blank'); return; }
+  if((b = g('[data-cp]'))){ await salin(b.dataset.cp); toast('Nomor tercopy: ' + b.dataset.cp); return; }
+  if((b = g('[data-rk]'))){ const r = ROWS.find(x => x.key === b.dataset.rk); if(r && r.user) csCari(r.site, r.user, 'username'); return; }
+  const a = g('a.ulink'); if(!a) return;
   e.preventDefault();
   const m = ANCHORS.get(a.dataset.key);
   if(m && m.href){ window.open(m.href, '_blank'); return; }
   toast('Link member nggak ketemu, klik Refresh dulu');
 });
+$('#c-body').addEventListener('change', e => {
+  const t = e.target;
+  if(t.dataset.to){ const s = toState(t.dataset.key); s[t.dataset.to] = t.value; if(t.dataset.to === 'sop'){ s.val = ''; s.wls = '0'; } if(t.dataset.to !== 'val'){ s.page = 1; t.blur(); renderNanti = false; toLoad(t.dataset.key); } return; }
+  if(t.dataset.rkf){ const f = RKF.get(t.dataset.key) || {b:'', no:'', lama:''}; f[t.dataset.rkf] = t.value; RKF.set(t.dataset.key, f); }
+});
+$('#c-body').addEventListener('input', e => {
+  const t = e.target;
+  if(t.dataset.to === 'val') toState(t.dataset.key).val = t.value;
+  if(t.dataset.rkf === 'no'){ const f = RKF.get(t.dataset.key) || {b:'', no:'', lama:''}; f.no = t.value; RKF.set(t.dataset.key, f); }
+});
 $('#c-body').addEventListener('keydown', e => {
-  if(e.key === 'Enter' && e.target.classList.contains('rk-no')){ e.preventDefault(); rkKirimForm(e.target.closest('.radd')); }
+  if(e.key !== 'Enter') return;
+  const t = e.target;
+  if(t.dataset.to === 'val'){ e.preventDefault(); const s = toState(t.dataset.key); s.page = 1; toLoad(t.dataset.key); }
+  if(t.dataset.rkf === 'no'){ e.preventDefault(); rkKirimForm(t.dataset.key); }
 });
 $('#c-risk-body').addEventListener('click', async e => {
   const b = e.target.closest('button[data-copy]'); if(!b) return;
@@ -7231,18 +7649,13 @@ $('#c-min').addEventListener('click', () => { root.classList.add('hide'); fab.st
 fab.addEventListener('click', () => { root.classList.remove('hide'); fab.style.display = 'none'; });
 
 // ==========================================================
-// 🏦 REKENING MEMBER (v2.0.0) — pakai CS Tools
-// - Tab "Rekening Member" = panel CS Tools asli (halaman Account Listing di dalam tab, yang kelihatan cuma panel CS Tools-nya).
-// - Panel Detail WD: rekening member bisa langsung Nonaktifin / Aktifin / Hapus / Tambah / Ganti,
-//   lewat fungsi request CS Tools (CS.rk). Tiap aksi dicek ulang ke Bank Listing.
+// 🏦 REKENING MEMBER — panel CS Tools per web + aksi rekening dari panel Detail
 // ==========================================================
 const tunggu = async (fn, ms = 12000, step = 50) => {
   const t = Date.now();
   while(Date.now() - t < ms){ let v = null; try{ v = fn(); }catch(e){ v = null; } if(v) return v; await sleep(step); }
   return null;
 };
-const rkAktif = s => /active|aktif/i.test(s || '') && !/inactive|non/i.test(s || '');
-
 // halaman BO di iframe tersembunyi (Adjust Bulk) suka ngerebut kursor -> dibalikin ke kolom dashboard terakhir
 let fokusTerakhir = null;
 root.addEventListener('focusin', e => { if(e.target && e.target.tagName !== 'IFRAME') fokusTerakhir = e.target; });
@@ -7254,142 +7667,111 @@ function jagaFokus(){
 }
 setInterval(jagaFokus, 60);
 
-// ---------- TAB: panel CS Tools ----------
-let csFrame = null;
-const CS_FRAME_CSS = `
-html,body{overflow:hidden!important;background:#16171a!important}
-body>*:not(#csToolsBox):not(#rkToastContainer):not([class*="toast" i]){visibility:hidden!important}
-#csToolsBox{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;
-  width:auto!important;height:auto!important;max-width:none!important;max-height:none!important;border-radius:0!important;display:flex!important}
-#csToolsBox .close-btn{display:none!important}`;
-function csFrameDoc(){ try{ return csFrame && csFrame.contentDocument; }catch(e){ return null; } }
-function csSiapkan(){
-  if(csFrame && csFrame.isConnected) return;
-  csFrame = document.createElement('iframe');
-  csFrame.style.cssText = 'width:100%;height:calc(100vh - 170px);min-height:520px;border:1px solid #2a2650;border-radius:12px;background:#16171a;display:block';
-  csFrame.src = location.origin + '/account_listing';
-  csFrame.addEventListener('load', () => {
-    const d = csFrameDoc(); if(!d || !d.head) return;
-    if(!d.getElementById('wdc-cs-css')){ const s = d.createElement('style'); s.id = 'wdc-cs-css'; s.textContent = CS_FRAME_CSS; d.head.appendChild(s); }
-  });
-  $('#cs-wrap').innerHTML = '';
-  $('#cs-wrap').appendChild(csFrame);
+// ---------- tab: panel CS Tools (halaman Account Listing web yang dipilih, mode tempel) ----------
+const CS_FRAMES = new Map();   // site.id -> iframe
+const ACK = new Set();
+window.addEventListener('message', e => { if(e.data && e.data.wdcAck) ACK.add(e.data.wdcAck); });
+function csSiapkan(siteId){
+  const site = siteDari(siteId || $('#cs-web').value) || SITES[0];
+  if(!site) return null;
+  $('#cs-web').value = site.id;
+  let f = CS_FRAMES.get(site.id);
+  if(!f || !f.isConnected){
+    f = document.createElement('iframe');
+    f.style.cssText = 'width:100%;height:calc(100vh - 230px);min-height:520px;border:1px solid #1e3f8a;border-radius:12px;background:#03060f;display:block';
+    f.src = site.origin + '/account_listing?wdc_embed=1';
+    $('#cs-wrap').appendChild(f);
+    CS_FRAMES.set(site.id, f);
+  }
+  CS_FRAMES.forEach((x, id) => { x.style.display = id === site.id ? 'block' : 'none'; });
+  return {site, f};
 }
-// buka tab Rekening Member + langsung cari username / nomor rekening di panel CS Tools
-async function csCari(q, tipe){
+// buka tab Rekening Member + langsung cari username / nomor rekening di panel CS Tools web itu
+async function csCari(siteId, q, tipe){
   bukaView('rek');
-  const info = $('#cs-info');
-  if(!q) return;
-  info.textContent = 'Nyari ' + q + ' di CS Tools…';
-  const box = await tunggu(() => { const d = csFrameDoc(); return d && d.querySelector('#csToolsBox .search-btn') ? d.querySelector('#csToolsBox') : null; }, 30000, 150);
-  if(!box){ info.textContent = 'Panel CS Tools nggak muncul di Account Listing (sesi BO habis?) — klik ⟳ Muat ulang'; return; }
-  const w = csFrame.contentWindow;
-  const isi = (sel, v) => { const x = box.querySelector(sel); if(!x) return; x.value = v; x.dispatchEvent(new w.Event('input', {bubbles:true})); };
-  isi('.account-search', tipe === 'rekening' ? q : '');
-  isi('.account-search-username', tipe === 'rekening' ? '' : q);
-  box.querySelector('.search-btn').click();
-  info.textContent = '';
+  const h = csSiapkan(siteId); if(!h || !q) return;
+  const id = 'c' + Date.now() + Math.random().toString(36).slice(2), info = $('#cs-info');
+  info.textContent = `Nyari ${q} di CS Tools ${h.site.nama}…`;
+  for(let i = 0; i < 30 && !ACK.has(id); i++){
+    try{ h.f.contentWindow.postMessage({wdcCari:q, tipe, id}, h.site.origin); }catch(e){}
+    await sleep(800);
+  }
+  info.textContent = ACK.has(id) ? '' : `Panel CS Tools ${h.site.nama} nggak jawab — coba ↗ Buka di tab baru`;
 }
+$('#cs-web').addEventListener('change', () => csSiapkan());
+$('#cs-reload').addEventListener('click', () => { const s = siteDari($('#cs-web').value); const f = s && CS_FRAMES.get(s.id); if(f){ f.remove(); CS_FRAMES.delete(s.id); } csSiapkan(); });
+$('#cs-tab-baru').addEventListener('click', () => { const s = siteDari($('#cs-web').value); if(s) window.open(s.origin + '/account_listing', '_blank'); });
 
-// ---------- AKSI REKENING DARI PANEL DETAIL ----------
-const AKSI = new Map();   // playerId -> {busy, pesan, err}
-function aksiSet(pid, o){ AKSI.set(pid, Object.assign(AKSI.get(pid) || {}, o)); render(); }
-async function rkAmbil(pid){
-  if(!CS.rk) throw new Error('fungsi rekening CS Tools nggak kebaca');
-  return CS.rk.parseBanks(await CS.rk.fetchBanks(pid));   // {banks, token}
-}
-async function rkOpsiDetail(pid, nama){
-  const [b, e] = await Promise.all([CS.rk.options('bank', pid, nama), CS.rk.options('ewallet', pid, nama)]);
-  return {bank: b || CS.rk.fallback.bank, ewallet: e || CS.rk.fallback.ewallet};
-}
-// act: 'toggle' | 'del' | 'add'
-async function rkJalan(pid, act, arg){
-  const a = AKSI.get(pid) || {};
+// ---------- aksi rekening dari panel Detail (web mana aja) ----------
+function aksiSet(k, o){ AKSI.set(k, Object.assign(AKSI.get(k) || {}, o)); render(); }
+async function rkJalan(key, act, arg){
+  const site = siteRow(key), pid = playerIdDari(key);
+  if(!site || !pid) return;
+  const k = kunci(site.id, pid), a = AKSI.get(k) || {};
   if(a.busy) return toast('Masih ada aksi rekening yang jalan');
-  const user = (ROWS.find(r => playerIdDari(r.key) === pid) || {}).user || pid;
+  const user = (ROWS.find(r => r.key === key) || {}).user || pid, siapa = `${user} (${site.nama})`;
   try{
-    const {banks, token} = await rkAmbil(pid);
+    const banks = await rkBanks(site, pid);
     if(act === 'toggle' || act === 'del'){
       const b = banks.find(x => x.fundId === arg);
       if(!b) throw new Error('rekening itu udah nggak ada di Bank Listing');
       const lbl = `${b.bankName} ${b.accNo}`;
-      if(act === 'del' && !window.confirm(`HAPUS rekening ${lbl} (${b.accName || '-'}) milik ${user}?\n\nDihapus permanen, nggak bisa di-undo.`)) return;
-      aksiSet(pid, {busy:true, err:false, pesan:(act === 'del' ? 'Menghapus ' : b.active ? 'Nonaktifin ' : 'Aktifin ') + lbl + '…'});
+      if(act === 'del' && !window.confirm(`HAPUS rekening ${lbl} (${b.accName || '-'}) milik ${siapa}?\n\nDihapus permanen, nggak bisa di-undo.`)) return;
+      aksiSet(k, {busy:true, err:false, pesan:(act === 'del' ? 'Menghapus ' : b.active ? 'Nonaktifin ' : 'Aktifin ') + lbl + '…'});
       if(act === 'del'){
-        if(!await CS.rk.del(b, token, pid)) throw new Error('hapus ' + lbl + ' ditolak BO');
-        const sisa = (await rkAmbil(pid)).banks;
-        if(sisa.some(x => x.fundId === b.fundId)) throw new Error(lbl + ' masih ada di Bank Listing');
-        aksiSet(pid, {busy:false, pesan:'✓ ' + lbl + ' dihapus'});
+        if(!await rkHapus(site, b, pid)) throw new Error('hapus ' + lbl + ' ditolak BO');
+        if((await rkBanks(site, pid)).some(x => x.fundId === b.fundId)) throw new Error(lbl + ' masih ada di Bank Listing');
+        aksiSet(k, {busy:false, pesan:'✓ ' + lbl + ' dihapus'});
       } else {
-        const h = await CS.rk.toggle(b, token, pid);
+        const h = await rkEdit(site, b, pid, b.active ? '0' : '1');
         if(!h.ok) throw new Error(h.message || 'ditolak BO');
-        const x = (await rkAmbil(pid)).banks.find(y => y.fundId === b.fundId);
+        const x = (await rkBanks(site, pid)).find(y => y.fundId === b.fundId);
         if(!x || x.active === b.active) throw new Error(lbl + ' statusnya belum berubah — cek manual');
-        aksiSet(pid, {busy:false, pesan:`✓ ${lbl} sekarang ${x.active ? 'Active' : 'Inactive'}`});
+        aksiSet(k, {busy:false, pesan:`✓ ${lbl} sekarang ${x.active ? 'Active' : 'Inactive'}`});
       }
     } else if(act === 'add'){
       const {kind, value, label, no, lama, nama} = arg;
       if(!/^\d{8,20}$/.test(no)) throw new Error('nomor harus 8-20 digit angka');
       const method = kind === 'ewallet' ? '7' : '5';
-      if(banks.filter(x => x.method === method).length >= CS.rk.max) throw new Error(`kuota ${kind === 'ewallet' ? 'e-wallet' : 'bank'} penuh (${CS.rk.max}) — hapus yang lama dulu`);
-      if(banks.some(x => CS.rk.digits(x.accNo) === no && (String(CS.rk.bankValue(x)) === String(value) || CS.rk.norm(x.bankName) === CS.rk.norm(label)))) throw new Error(`${label} ${no} udah terdaftar`);
+      if(banks.filter(x => x.method === method).length >= RK_MAX) throw new Error(`kuota ${kind === 'ewallet' ? 'e-wallet' : 'bank'} penuh (${RK_MAX}) — hapus yang lama dulu`);
+      const sama = x => rkDigits(x.accNo) === no && (String(rkValue(site, x)) === String(value) || rkNorm(x.bankName) === rkNorm(label));
+      if(banks.some(sama)) throw new Error(`${label} ${no} udah terdaftar`);
       const accName = (nama || (banks.find(x => x.accName) || {}).accName || '').toUpperCase();
       if(!accName) throw new Error('Account Name member nggak kebaca');
       const old = lama ? banks.find(x => x.fundId === lama) : null;
-      aksiSet(pid, {busy:true, err:false, pesan:`Menambah ${label} ${no}…`});
-      const h = await CS.rk.add({playerId:pid, method, bankValue:value, accNo:no, accName, token});
-      const ada = await CS.rk.verify(pid, no, value, label);
-      if(ada !== true){
+      aksiSet(k, {busy:true, err:false, pesan:`Menambah ${label} ${no}…`});
+      const h = await rkTambah(site, {pid, method, value, accNo:no, accName});
+      const sesudah = await rkBanks(site, pid);
+      if(!sesudah.some(sama)){
         const p = h.payload, m = (p && typeof p === 'object' && (p.message || p.m)) || (h.ok ? '' : 'HTTP ' + h.status);
         throw new Error(`${label} ${no} belum masuk ke Bank Listing${m ? ' · BO: ' + String(m).slice(0, 120) : ''}${old ? ' (rekening lama BELUM dinonaktifin)' : ''}`);
       }
+      RKF.delete(key);
       if(old && old.active){
-        aksiSet(pid, {pesan:`✓ ${label} ${no} masuk · nonaktifin ${old.bankName} ${old.accNo}…`});
-        const fresh = (await rkAmbil(pid));
-        const o2 = fresh.banks.find(x => x.fundId === old.fundId);
+        aksiSet(k, {pesan:`✓ ${label} ${no} masuk · nonaktifin ${old.bankName} ${old.accNo}…`});
+        const o2 = sesudah.find(x => x.fundId === old.fundId);
         if(o2 && o2.active){
-          const t = await CS.rk.toggle(o2, fresh.token, pid);
+          const t = await rkEdit(site, o2, pid, '0');
           if(!t.ok) throw new Error(`${label} ${no} SUDAH masuk, tapi ${old.bankName} ${old.accNo} gagal dinonaktifin: ${t.message || 'ditolak BO'}`);
         }
-        aksiSet(pid, {busy:false, pesan:`✓ Ganti ${old.bankName} ${old.accNo} → ${label} ${no}`});
-      } else aksiSet(pid, {busy:false, pesan:`✓ ${label} ${no} ditambah`});
-      toast('Selesai: ' + user + ' · ' + label + ' ' + no);
+        aksiSet(k, {busy:false, pesan:`✓ Ganti ${old.bankName} ${old.accNo} → ${label} ${no}`});
+      } else aksiSet(k, {busy:false, pesan:`✓ ${label} ${no} ditambah`});
+      toast('Selesai: ' + siapa + ' · ' + label + ' ' + no);
     }
   }catch(e){
-    aksiSet(pid, {busy:false, err:true, pesan:'✕ ' + e.message});
+    aksiSet(k, {busy:false, err:true, pesan:'✕ ' + e.message});
   }finally{
-    muatDetail(pid, true);
+    muatDetail(site, pid, true);
   }
 }
-function htmlRekAksi(r, pid, m){
-  const a = AKSI.get(pid) || {};
-  const st = a.pesan ? `<div class="hint" style="margin:0 0 6px;font-weight:600;color:${a.err ? '#f87171' : a.busy ? '#67e8f9' : '#4ade80'}">${esc(a.pesan)}</div>` : '';
-  if(m.st !== 'ok') return st + '<div class="empty">Memuat…</div>';
-  if(!m.banks) return st + `<div class="empty">nggak kebaca${m.err ? ': ' + esc(m.err) : ''}</div>`;
-  const dis = a.busy ? ' disabled' : '';
-  const rows = m.banks.length ? `<table><thead><tr><th>Bank</th><th>Nomor</th><th>Nama</th><th>Status</th><th></th></tr></thead><tbody>${m.banks.map(b => `<tr${String(b.accNo).replace(/\D/g, '') === r.rek ? ' class="hl"' : ''}>
-      <td>${esc(b.bankName)}</td><td>${esc(b.accNo)} <button class="cp" data-cp="${esc(b.accNo)}" title="Copy nomor">⧉</button></td><td>${esc(b.accName)}</td>
-      <td><span class="bd ${b.active ? 'on' : 'off'}">${b.active ? 'Active' : 'Inactive'}</span></td>
-      <td style="white-space:nowrap"><button class="ract" data-rka="toggle" data-pid="${esc(pid)}" data-fid="${esc(b.fundId)}"${dis}>${b.active ? '⛔ Nonaktifin' : '✅ Aktifin'}</button><button class="ract del" data-rka="del" data-pid="${esc(pid)}" data-fid="${esc(b.fundId)}"${dis}>🗑 Hapus</button></td></tr>`).join('')}</tbody></table>`
-    : '<div class="empty">Belum ada rekening</div>';
-  const op = m.opsi || {bank:[], ewallet:[]};
-  const optHtml = `<optgroup label="Bank">${op.bank.map(o => `<option value="bank::${esc(o.value)}::${esc(o.name)}">${esc(o.name)}</option>`).join('')}</optgroup><optgroup label="E-Wallet">${op.ewallet.map(o => `<option value="ewallet::${esc(o.value)}::${esc(o.name)}">${esc(o.name)}</option>`).join('')}</optgroup>`;
-  const aktifLama = m.banks.filter(b => b.active);
-  const form = `<div class="radd${a.busy ? ' busy' : ''}" data-pid="${esc(pid)}">
-      <select class="rk-b">${optHtml}</select>
-      <input class="txt rk-no" placeholder="Nomor rekening baru" inputmode="numeric" autocomplete="off">
-      <select class="rk-lama" title="Rekening lama yang dinonaktifin sesudah yang baru masuk"><option value="">Tambah aja (yang lama dibiarin)</option>${aktifLama.map(b => `<option value="${esc(b.fundId)}">Ganti: nonaktifin ${esc(b.bankName)} ${esc(b.accNo)}</option>`).join('')}</select>
-      <button class="btn go rk-add">➕ Jalankan</button>
-    </div>`;
-  return st + rows + form;
-}
-function rkKirimForm(box){
-  const pid = box.dataset.pid, m = DET.get(pid) || {};
-  const [kind, value, label] = (box.querySelector('.rk-b').value || '').split('::');
-  const no = box.querySelector('.rk-no').value.replace(/\D/g, '');
-  if(!kind || !value) return aksiSet(pid, {err:true, pesan:'✕ Pilih bank / e-wallet dulu'});
-  if(!no) return aksiSet(pid, {err:true, pesan:'✕ Nomor rekening belum diisi'});
-  rkJalan(pid, 'add', {kind, value, label, no, lama: box.querySelector('.rk-lama').value, nama: m.nama});
+function rkKirimForm(key){
+  const site = siteRow(key), pid = playerIdDari(key); if(!site || !pid) return;
+  const k = kunci(site.id, pid), m = DET.get(k) || {}, f = RKF.get(key) || {};
+  const [kind, value, label] = (f.b || '').split('::');
+  const no = rkDigits(f.no);
+  if(!kind || !value) return aksiSet(k, {err:true, pesan:'✕ Pilih bank / e-wallet dulu'});
+  if(!no) return aksiSet(k, {err:true, pesan:'✕ Nomor rekening belum diisi'});
+  rkJalan(key, 'add', {kind, value, label, no, lama: f.lama || '', nama: m.nama});
 }
 
 function bukaView(v){
@@ -7401,8 +7783,8 @@ function bukaView(v){
   if(v === 'adj') setTimeout(() => { const x = $('#a-paste'); if(x) x.focus(); }, 50);
 }
 root.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => bukaView(t.dataset.view)));
-$('#cs-reload').addEventListener('click', () => { if(csFrame) csFrame.remove(); csFrame = null; csSiapkan(); });
-$('#cs-tab-baru').addEventListener('click', () => window.open(location.origin + '/account_listing', '_blank'));
+$('#a-web').textContent = (siteDari(location.origin) || {}).nama || location.hostname;
+
 
 // ==========================================================
 // 💸 ADJUST BULK (v1.4.0) — porting Manual Adjustment / Adjust Withdrawal dari WD Auto Manager, versi banyak baris
@@ -7615,7 +7997,7 @@ function adjTrxRows(tbl){
   const ix=(re,def)=>{ const i=ths.findIndex(x=>re.test(x)); return i>=0?i:def; };
   const K={date:ix(/transaction date/,1), trx:ix(/transaction id/,2), user:ix(/username/,4), ref:ix(/^ref/,5), method:ix(/fund method/,6), status:ix(/^status/,8), debit:ix(/^debit/,10), credit:ix(/^credit/,11)};
   let trs=null;
-  try{ if(!tbl && window.jQuery && jQuery.fn.dataTable && jQuery.fn.dataTable.isDataTable(t)) trs=[...jQuery(t).DataTable().rows().nodes()]; }catch(e){ trs=null; }
+  try{ if(!tbl && PW.jQuery && PW.jQuery.fn.dataTable && PW.jQuery.fn.dataTable.isDataTable(t)) trs=[...PW.jQuery(t).DataTable().rows().nodes()]; }catch(e){ trs=null; }
   if(!trs || !trs.length) trs=[...t.querySelectorAll('tbody tr')];
   return trs.map(tr=>{
     const a=tr.querySelector('a.confirm-link'); if(!a) return null;
@@ -7636,7 +8018,7 @@ async function adjRowsUser(user){
   if(adjCariLangsungOK){
     try{
       /* global afterdata */
-      const dasar = (typeof afterdata === 'string' && afterdata) ? afterdata : new URLSearchParams(new FormData(document.getElementById('searchtransaction'))).toString();
+      const dasar = (typeof PW.afterdata === 'string' && PW.afterdata) ? PW.afterdata : new URLSearchParams(new FormData(document.getElementById('searchtransaction'))).toString();
       const p = new URLSearchParams(dasar);
       if(!p.has('search_name') && !document.querySelector('#searchtransaction [name="search_name"]')) throw new Error('nggak ada search_name');
       p.set('search_name', user); p.set('min_amount', ''); p.set('max_amount', ''); p.delete('bank_id[]'); p.delete('member_lvl_id[]');
@@ -7980,7 +8362,7 @@ async function adjJalan(list, opsi){
     toast(`Adjust selesai: ${nOk} sukses${nCek ? ', ' + nCek + ' cek BO' : ''}${nGagal ? ', ' + nGagal + ' gagal' : ''}`);
   } finally {
     adjSetBusy(false);
-    refresh(true).catch(() => {});
+    refresh().catch(() => {});
   }
 }
 
@@ -8105,7 +8487,9 @@ adjSetJenis('dep'); adjSetBusy(false);
 // ===== INIT =====
 renderRun();
 mulai();   // v1.6.3: auto refresh langsung ON saat halaman dibuka
-console.log(`✅ WD Checker v${VERSI} siap (cek WD pending + member detail WD >= 2 juta + Rekening Member).`);
+console.log(`✅ WD Checker v${VERSI} siap · ${SITES.length} web`);
 })();
+
+
 
 })(); // akhir CS CORE wrapper

@@ -9,6 +9,18 @@
     const ok = !!wdcAuth && wdcAuth.h === HASH && wdcAuth.until > Date.now();
     de.setAttribute("data-wdc-auth", ok ? HASH : "");
   });
+  // request ke web lain (WD Checker multi web) -> diterusin ke background extension
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || typeof d.wdcReq !== "string") return;
+    const balas = (x) => window.postMessage(Object.assign({ wdcRes: d.wdcReq }, x), location.origin);
+    try {
+      chrome.runtime.sendMessage({ type: "wdcFetch", url: d.url, method: d.method, headers: d.headers, body: d.body }, (r) => {
+        if (chrome.runtime.lastError) return balas({ err: chrome.runtime.lastError.message });
+        balas(r || { err: "background nggak jawab" });
+      });
+    } catch (err) { balas({ err: "extension di-update, refresh halaman ini" }); }
+  });
   // form login di halaman -> simpan global (berlaku di semua web)
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.wdcLogin !== HASH) return;

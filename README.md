@@ -2,10 +2,22 @@
 
 Satu script buat panel admin:
 
-- **Instant Transaction** → WD Checker: WD pending, win/lose per betting type & provider, panel **Detail** (info member, cocokin rekening WD ke Bank Listing, kelola rekening: nonaktifin / aktifin / hapus / tambah / ganti, Game Statement, tiket sport), Cek Risky Level, tab **Rekening Member** (panel CS Tools), **Adjust Bulk** (Ctrl+D).
+- **Instant Transaction** → WD Checker **multi web**: WD pending dari semua web digabung jadi satu tabel (kolom **Web** di ujung), tiap web punya chip status di atas. WD pending, win/lose per betting type & provider, panel **Detail** (info member, cocokin rekening WD ke Bank Listing, kelola rekening: nonaktifin / aktifin / hapus / tambah / ganti, Game Statement, tiket sport), Cek Risky Level, tab **Rekening Member** (panel CS Tools), **Adjust Bulk** (Ctrl+D).
 - **Account Listing / Admin Deposit / Admin Withdrawal** → CS Tools: Account Manager, Deposit satuan, Bulk saldo, QRISHOKI, Rekening Checker, ShopeePay.
 
 Semua fitur baru jalan sesudah **login (ID + password)**. ID & password minta ke admin. Di kode cuma ada hash-nya.
+
+## Multi web
+
+1. Login ke semua BO di **Chrome profile yang sama**. Web yang login-nya cuma ada di profile lain nggak bisa kebaca.
+2. Buka Instant Transaction salah satu BO (itu jadi "web utama" dashboard).
+3. Klik **＋ Tambah web**, isi alamat BO (link halaman mana aja dari BO itu) dan namanya. Daftar web disimpan di browser, per web utama.
+4. Chip web: titik hijau = kebaca, merah = belum login / error (klik ↗ Login di Pengaturan web). Klik chip = tampilkan web itu aja.
+
+- **Detail** tiap WD: info member, rekening (nonaktifin / aktifin / hapus / tambah / ganti langsung, di web asal WD-nya), Game Statement, per provider, **Turn Over** (tampilan sama kayak halaman Turn Over BO: filter provider, cari tiket, sorting, halaman).
+- **Rekening Member**: pilih web, panel CS Tools web itu kebuka di dalam tab.
+- **Adjust Bulk** cuma buat web utama (web yang lagi dibuka).
+- Web lain dibaca lewat **extension** (disarankan). Versi Tampermonkey pakai `GM_xmlhttpRequest` (Tampermonkey bakal minta izin akses domain lain pertama kali, pilih Always allow).
 
 ## Pasang sebagai extension Chrome
 
