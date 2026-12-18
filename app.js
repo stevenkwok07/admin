@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.2.4';
+const VERSI_WEB = '3.2.5';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -256,7 +256,7 @@ function daftarRisk(){
 }
 
 // ===== RENDER =====
-let ROWS = [], page = 1, lastScan = null;
+let ROWS = [], DOBEL = [], page = 1, lastScan = null;   // DOBEL = WD "Need Double Confirm", nggak ditampilin (cuma dihitung)
 const jamSaja = w => { const m = String(w).match(/\d{1,2}:\d{2}(:\d{2})?/); return m ? m[0] : w; };
 const rp = v => 'Rp ' + (formatRibuan(v) || '0');
 function badgeSport(r){
@@ -297,9 +297,10 @@ function render(){
   const semua = cfg.web ? ROWS.filter(r => r.site === cfg.web) : ROWS;
   const besar = semua.filter(wdBesar), kecil = semua.filter(r => !wdBesar(r));
   const jml = l => l.reduce((s, r) => s + (r.nominal || 0), 0);
+  const nDbl = DOBEL.filter(r => !cfg.web || r.site === cfg.web).length;
   $('#c-n').textContent = '(' + semua.length + ')';
   $('#c-tot').textContent = formatRibuan(jml(semua)) || '0';
-  $('#c-leg-b').innerHTML = `<i style="background:var(--c2)"></i>≥ ${rp(BATAS)}: <b>${besar.length}</b> · ${rp(jml(besar))}`;
+  $('#c-leg-b').innerHTML = `<i style="background:var(--c2)"></i>≥ ${rp(BATAS)}: <b>${besar.length}</b> · ${rp(jml(besar))}${nDbl ? ` <span style="color:var(--mu)">· ${nDbl} double confirm disembunyiin</span>` : ''}`;
   $('#c-last').textContent = lastScan ? jam(lastScan) : '-';
 
   const nilai = {waktu: r => String(r.waktu), nominal: r => r.nominal || 0, user: r => String(r.user).toLowerCase(), web: r => (siteDari(r.site) || {}).nama || '',
@@ -353,14 +354,16 @@ async function refresh(){
   sibuk = true;
   try{
     const list = SITES.filter(s => !s.off);
-    if(!list.length){ ROWS = []; render(); return; }
+    if(!list.length){ ROWS = []; DOBEL = []; render(); return; }
     list.forEach(s => { if(!ST.has(s.id)) ST.set(s.id, {st:'load'}); });
     renderWebs();
     const hasil = await Promise.all(list.map(async s => {
       try{ const rows = await ambilWD(s); ST.set(s.id, {st:'ok', n:rows.length, t:Date.now()}); return rows; }
       catch(e){ ST.set(s.id, {st: /sesi BO habis/.test(e.message) ? 'login' : 'err', pesan:e.message, t:Date.now()}); return []; }
     }));
-    ROWS = hasil.flat().sort((a, b) => String(b.waktu).localeCompare(String(a.waktu)));
+    const smua = hasil.flat();
+    DOBEL = smua.filter(r => r.dbl);
+    ROWS = smua.filter(r => !r.dbl).sort((a, b) => String(b.waktu).localeCompare(String(a.waktu)));
     lastScan = new Date();
     render();
     cekWL();   // jalan di belakang, nggak ditunggu
