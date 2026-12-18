@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.2.1';
+const VERSI_WEB = '3.2.2';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -51,7 +51,7 @@ async function toLoad(key){
   if(!site || !hr[s.i]) return;
   const f = {provider:s.provider, semua:!s.provider, sop:s.sop, val:s.val.trim(), wls:s.wls, sort:s.sort, page:s.page};
   const c = toDefault(f) && TOCACHE.get(toKey(site, hr[s.i].url));
-  if(c && Date.now() - c.t < WL_TTL_MS && !s.paksa){ s.data = c.data; if(s.data.tik.length) s.per = s.data.tik.length; s.st = 'ok'; s.err = ''; render(); if(URUT.tik) toSemua(key); return; }
+  if(c && Date.now() - c.t < WL_TTL_MS && !s.paksa){ s.data = c.data; if(s.data.tik.length) s.per = s.data.tik.length; s.st = 'ok'; s.err = ''; render(); toSemua(key, !URUT.tik); return; }
   if(s.paksa) s.all = null;
   s.paksa = false;
   s.st = 'load'; s.err = ''; render();
@@ -62,38 +62,51 @@ async function toLoad(key){
     s.st = 'ok';
   }catch(e){ s.st = 'err'; s.err = e.message; }
   render();
-  if(s.st === 'ok' && URUT.tik) toSemua(key);
+  if(s.st === 'ok') toSemua(key, !URUT.tik);
 }
-// Urutin tiket = dari SEMUA halaman (bukan cuma halaman yang kebuka): semua halaman diambil dulu, baru diurutin di sini.
-const TO_MAKS_HAL = 200;
+// Urutin tiket = dari SEMUA halaman (bukan cuma halaman yang kebuka). BO bisa dimintain ribuan tiket sekaligus (rows),
+// jadi biasanya cukup 1 request. Kalau BO-nya ngebatesin / nolak, sisanya diambil per halaman.
+// pra = disiapin duluan pas Detail dibuka, biar klik judul kolom langsung jadi (cuma kalau cukup 1 request).
+const TO_ROWS = 3000, TO_MAKS_HAL = 200;
 const toSig = s => JSON.stringify([s.i, s.provider, s.sop, s.val.trim(), s.wls]);
 const toHal = s => s.data && s.data.total && s.per ? Math.max(1, Math.ceil(s.data.total / s.per)) : 1;
-async function toSemua(key){
+async function toSemua(key, pra){
   const s = toState(key), site = siteRow(key), r = ROWS.find(x => x.key === key), d = r && wlDari(r);
-  const hr = d && d.st === 'ok' ? (d.harian || []).filter(x => x.url) : [], sig = toSig(s), hal = toHal(s);
-  if(!site || !hr[s.i] || hal < 2 || (s.all && s.all.sig === sig)) return;
-  const url = hr[s.i].url, n = Math.min(hal, TO_MAKS_HAL), a = s.all = {sig, st:'load', n:0, dari:n, hal, rows:[], gagal:0, t:0, urut:null};
+  const hr = d && d.st === 'ok' ? (d.harian || []).filter(x => x.url) : [], sig = toSig(s);
+  if(!site || !hr[s.i] || toHal(s) < 2 || (pra && s.data.total > TO_ROWS) || (s.all && s.all.sig === sig)) return;
+  const url = hr[s.i].url, a = s.all = {sig, st:'load', n:0, dari:1, hal:1, rows:[], gagal:0, total:s.data.total, t:0, urut:null};
   const f = {provider:s.provider, semua:!s.provider, sop:s.sop, val:s.val.trim(), wls:s.wls, sort:s.sort};
-  const batal = () => s.all !== a || TOV.get(key) !== s || !OPEN.has(key) || !URUT.tik;
-  render();
-  const hasil = [], antri = Array.from({length:n}, (_, i) => i + 1);
+  const batal = () => s.all !== a || TOV.get(key) !== s || !OPEN.has(key);
+  const ambil = async (page, rows) => { const t = bacaTO((await toMinta(site, url, {...f, page, rows})).doc); if(!t.tikH) throw new Error('tabel nggak kebaca'); return t; };
+  if(URUT.tik) render();
+  const hasil = [];
+  let rows = TO_ROWS, isi = s.per, mulai = 1;
+  try{
+    const t = await ambil(1, rows);
+    if(!t.tik.length) throw new Error('kosong');
+    hasil[1] = t.tik; isi = t.tik.length; mulai = 2; if(t.total) a.total = t.total;
+  }catch(e){ rows = ''; }   // BO nolak banyak sekaligus -> per halaman biasa
+  a.hal = Math.ceil(a.total / isi); a.dari = Math.min(a.hal, TO_MAKS_HAL); a.n = mulai - 1;
+  // cuma nyiapin & ternyata butuh banyak request -> berhenti, dilanjut kalau judul kolomnya diklik
+  if(batal() || (a.dari >= mulai && !URUT.tik)){ if(s.all === a) s.all = null; return; }
+  const antri = Array.from({length:Math.max(0, a.dari - mulai + 1)}, (_, x) => x + mulai);
   const kerja = async () => {
-    for(let p; !batal() && (p = antri.shift());){
-      for(let i = 0; i < 2; i++){
-        try{ const t = bacaTO((await toMinta(site, url, {...f, page:p})).doc); if(!t.tikH) throw new Error('tabel nggak kebaca'); hasil[p] = t.tik; break; }
-        catch(e){ if(i) a.gagal++; }
+    for(let p; !batal() && URUT.tik && (p = antri.shift());){
+      for(let x = 0; x < 2; x++){
+        try{ hasil[p] = (await ambil(p, rows)).tik; break; }
+        catch(e){ if(x) a.gagal++; }
       }
       a.n++;
-      const el = document.querySelector('[data-toprog]'); if(el && !batal()) el.textContent = `${a.n}/${n}`;
+      const el = document.querySelector('[data-toprog]'); if(el && !batal()) el.textContent = `${a.n}/${a.dari}`;
     }
   };
   await Promise.all([kerja(), kerja(), kerja(), kerja()]);
-  if(batal()){ if(s.all === a) s.all = null; return; }
+  if(batal() || antri.length){ if(s.all === a) s.all = null; return; }
   // member yang masih main bikin tiket geser ke halaman berikutnya -> tiket yang sama jangan kehitung 2x
   const ada = new Set();
   a.rows = hasil.flat().filter(x => { if(!x) return false; const k = JSON.stringify(x.slice(1)); return !ada.has(k) && ada.add(k); });
-  a.t = new Date(); a.st = 'ok'; s.page = 1;
-  render();
+  a.t = new Date(); a.st = 'ok';
+  if(URUT.tik){ s.page = 1; render(); }
 }
 // tiket semua halaman yang udah diurutin, atau null kalau lagi nggak diurutin / belum kekumpul
 function toUrut(s){
@@ -139,9 +152,9 @@ function htmlTO(r, d){
     const urut = toUrut(s), a = URUT.tik && s.all && s.all.sig === toSig(s) ? s.all : null;
     const pages = urut ? Math.max(1, Math.ceil(urut.length / s.per)) : toHal(s);
     const baris = urut ? urut.slice((s.page - 1) * s.per, s.page * s.per) : t.tik, jml = urut ? urut.length : t.total;
-    const info = !a ? '' : a.st === 'load' ? `<div class="hint" style="color:var(--warn)">⟳ Ngambil semua halaman dulu: <b data-toprog>${a.n}/${a.dari}</b>… urutan di bawah masih halaman ini aja</div>`
+    const info = !a ? '' : a.st === 'load' ? `<div class="hint" style="color:var(--warn)">⟳ Ngambil semua tiket dulu <b data-toprog></b>… urutan di bawah masih halaman ini aja</div>`
       : `<div class="hint">✓ Diurutin dari <b>semua halaman</b>: ${formatRibuan(a.rows.length)} tiket · diambil ${jam(a.t)} (klik Search buat ambil ulang)</div>`
-        + (a.gagal || a.hal > a.dari ? `<div class="hint" style="color:var(--bad)">⚠ Belum lengkap: ${a.gagal ? a.gagal + ' halaman gagal diambil. ' : ''}${a.hal > a.dari ? `cuma ${a.dari} dari ${a.hal} halaman yang diambil.` : ''} Klik Search buat coba lagi</div>` : '');
+        + (a.gagal || a.hal > a.dari || a.rows.length < a.total ? `<div class="hint" style="color:var(--bad)">⚠ Belum lengkap: ${a.gagal ? a.gagal + ' halaman gagal diambil. ' : ''}${a.hal > a.dari ? `cuma ${a.dari} dari ${a.hal} halaman yang diambil. ` : ''}${formatRibuan(a.rows.length)} dari ${formatRibuan(a.total)} tiket. Klik Search buat coba lagi</div>` : '');
     const tik = t.tikH ? `<div style="overflow-x:auto"><table class="totik" data-urut-id="tik"${urut ? ' data-sudah="1"' : ''}><thead><tr>${t.tikH.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${baris.length ? baris.map(row => `<tr>${row.map((b, i) => `<td>${selTO(b, t.tikH[i])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${t.tikH.length}" class="empty">Nggak ada tiket</td></tr>`}</tbody></table></div>` : '<div class="empty">Tabel tiket nggak kebaca</div>';
     const pg = pages > 1 ? `<div class="pg"><span class="grow"></span><span style="color:var(--mu)">Halaman ${s.page} / ${pages}${jml != null ? ' · ' + formatRibuan(jml) + ' tiket' : ''}</span>
         <button data-topage="${s.page - 1}" data-key="${k}" ${s.page <= 1 ? 'disabled' : ''}>‹</button>

@@ -291,19 +291,19 @@ async function toKonteks(site, link){
 }
 // Turn Over halaman 1 tanpa filter disimpan sebentar -> popup Detail langsung keisi
 const TOCACHE = new Map();   // site|url -> {data, t}
-const toDefault = f => !f.provider && !f.val && !f.sort && (f.page || 1) == 1 && (!f.sop || f.sop === 'ticket_id') && (!f.wls || f.wls === '0');
+const toDefault = f => !f.rows && !f.provider && !f.val && !f.sort && (f.page || 1) == 1 && (!f.sop || f.sop === 'ticket_id') && (!f.wls || f.wls === '0');
 const toKey = (site, link) => site.id + '|' + new URL(link, site.origin + '/').href;
-// Satu permintaan Turn Over. f = {provider, sop, val, wls, sort, page}
+// Satu permintaan Turn Over. f = {provider, sop, val, wls, sort, page, rows = tiket per halaman (kosong = 50)}
 async function toMinta(site, link, f = {}){
   const c = await toKonteks(site, link), u = c.u, v = c.v, P = n => u.searchParams.get(n) || '';
   const fields = c.baru ? {
     filter_date_start: v('_filter_date_start'), filter_date_end: v('_filter_date_end'), player_agent_id: v('_player_agent_id'), category: v('_category'),
     provider: v('_provider'), ticket_value: f.val || '', currency: v('_currency'), turnover: v('_turnover'), player_game_id: v('_player_game_id'), market: v('_market'),
-    _connection: v('_connection'), _page: String(f.page || 1), rows: '', search_option: f.sop || 'ticket_id', win_lose_status: f.wls || '0', sort_by: f.sort || '',
+    _connection: v('_connection'), _page: String(f.page || 1), rows: String(f.rows || ''), search_option: f.sop || 'ticket_id', win_lose_status: f.wls || '0', sort_by: f.sort || '',
     provider_option: f.provider || '', order_by: 'created_at', order_dir: 'desc', server_search: ''
   } : {
     date: P('date'), date_end: P('date_end'), game: P('game'), value: f.val || '', currency: P('currency'), turnover: v('turnover') || '0', request_time: v('request_time'),
-    provider: f.provider != null && f.provider !== '' ? f.provider : (f.semua ? '' : P('provider')), rows: '', search_option: f.sop || 'ticket_id',
+    provider: f.provider != null && f.provider !== '' ? f.provider : (f.semua ? '' : P('provider')), rows: String(f.rows || ''), search_option: f.sop || 'ticket_id',
     win_lose_status: f.wls || '0', page: String(f.page || 1), sort_by: f.sort || ''
   };
   const r = await kirim(site, u.pathname, fields);
