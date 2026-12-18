@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CS Tools (WD Checker)
 // @namespace    http://tampermonkey.net/
-// @version      3.0.0
+// @version      3.1.0
 // @description  CS Tools di halaman BO: Account Manager, Rekening Checker, Deposit satuan, Bulk saldo (add & kurang), QRISHOKI, ShopeePay. WD Checker ada di web https://stevenkwok07.github.io/admin/
 // @author       You
 // @include      *
@@ -5307,6 +5307,7 @@ body>*:not(#csToolsBox):not(#rkToastContainer):not([class*="toast" i]):not([clas
     async function confirmBackground(items, mode, onUpdate, snapList, shouldStop) {
         const need = () => items.filter((x) => x.status === "wait");
         const used = new Set();
+        const beres = new Set();   // key baris yang udah di-confirm
         const snap = new Set(snapList || []);
         const stopped = () => !!(shouldStop && shouldStop());
         let lastRows = null;
@@ -5336,12 +5337,24 @@ body>*:not(#csToolsBox):not(#rkToastContainer):not([class*="toast" i]):not([clas
                     const res = await confirmRow(match.r);
                     item.status = res.ok ? "ok" : "fail";
                     item.note = res.ok ? "" : (res.message || "gagal confirm");
+                    beres.add(rowKey(match.r));
                     if (onUpdate) onUpdate();
                     await sleep(300);
                 }
             }
             if (need().length && !stopped()) await sleep(1500); // kasih waktu baris baru muncul di daftar
         }
+        // Koneksi putus pas submit: Chrome bisa ngirim ulang sendiri -> transaksi kembar nyangkut di Instant.
+        // Yang kembar gak di-confirm, tapi harus ketauan biar di-reject.
+        const okItems = items.filter((x) => x.status === "ok");
+        const sisa = okItems.length ? await fetchInstantRows(mode) : null;
+        (sisa || []).forEach((r) => {
+            if (!r.match || !r.inProgress || !r.confirmLink || snap.has(rowKey(r)) || beres.has(rowKey(r))) return;
+            const it = okItems.find((x) => x.status === "ok" && x.username.toLowerCase() === r.username.toLowerCase() && x.amount === r.amount);
+            if (!it) return;
+            it.status = "skip";
+            it.note = "SATU udah ke-confirm, tapi ada transaksi KEMBAR masih In Progress di Instant — cek & reject yang sisa, jangan di-confirm";
+        });
         // sisa yang gak ketemu setelah semua percobaan
         items.forEach((it) => {
             if (it.status !== "wait") return;

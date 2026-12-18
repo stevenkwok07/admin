@@ -53,7 +53,10 @@ const BOLEH = [
   /^\/member_details\/(edit_bank|delete_bank)\/[\w-]+$/, /^\/member_details\/delete_bank$/,
   /^\/add_bank_listing(\/[\w-]+)?$/, /^\/add_new_bank$/, /^\/check_edit_acc$/,       // rekening member
   /^\/account_listing(\/[\w-]+)?$/,                                                // cari member (UG: /account_listing/<ID agent>)
-  /^\/_account_listing\/[\w-]+$/, /^\/update_account_listing$/                    // ganti nama (UG / GIGA)
+  /^\/_account_listing\/[\w-]+$/, /^\/update_account_listing$/,                   // ganti nama (UG / GIGA)
+  /^\/admin_deposit_form$/, /^\/admin_Withdrawal_form\/[^/]+$/,                     // saldo: cari member + cek saldo
+  /^\/save_admin_deposit_excel$/, /^\/save_admin_withdrawal$/,                     // saldo: add / cut (adjustment)
+  /^(\/[\w-]+)*\/confirm\/[A-Za-z0-9][^/]*(\/[\w-]+)*$/, /^(\/[\w-]+)*\/confirm_withdraw(\/[^/]+)*$/   // saldo: confirm di Instant
 ];
 
 async function proses(m) {
@@ -92,8 +95,8 @@ async function proses(m) {
       const post = String(m.method || 'GET').toUpperCase() === 'POST';
       const headers = post ? { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' } : (m.xhr ? { 'X-Requested-With': 'XMLHttpRequest' } : {});
       const res = await fetch(w.bo + path, { method: post ? 'POST' : 'GET', credentials: w.mode === 'cookie' ? 'omit' : 'include', cache: 'no-store',
-        headers, body: post ? String(m.body || '') : undefined });
-      return { status: res.status, url: res.url, text: await res.text() };
+        headers, body: post ? String(m.body || '') : undefined, redirect: m.manual ? 'manual' : 'follow' });
+      return { status: res.status, url: res.url, type: res.type, ct: res.headers.get('content-type') || '', text: await res.text() };
     }
   }
   throw new Error('perintah nggak dikenal');

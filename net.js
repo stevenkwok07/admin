@@ -40,6 +40,7 @@ const chipWeb = id => { const s = siteDari(id); return `<span class="bd web" sty
 // ---------- ekstensi Jembatan ----------
 const EXT_ID = 'mpopnpmfckpbocgfbmahnknnphnedkdp';
 const VERSI_EXT_MIN = '3.1.1';
+const VERSI_EXT_SALDO = '3.2.0';            // tab Saldo butuh ekstensi ini (tab lain tetap jalan di versi lama)
 const HDR_POST = {'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'};
 function kirim1(pesan){
   return new Promise((res, rej) => {
@@ -60,11 +61,12 @@ function kirim1(pesan){
     }catch(e){ rej(Object.assign(new Error('ekstensi WD Checker belum terpasang'), {noExt:true})); }
   });
 }
-// pesan putus di tengah (service worker ekstensi di-restart Chrome) -> coba ulang 2x
+// pesan putus di tengah (service worker ekstensi di-restart Chrome) -> coba ulang 2x.
+// pesan.sekali = JANGAN diulang (add / cut / confirm saldo: BO bisa aja udah proses, diulang = dobel)
 async function kirimExt(pesan){
   for(let i = 0; ; i++){
     try{ return await kirim1(pesan); }
-    catch(e){ if(!e.putus || i >= 2) throw e; await sleep(1500); }
+    catch(e){ if(!e.putus || pesan.sekali || i >= 2) throw e; await sleep(1500); }
   }
 }
 const lebihBaru = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for(let i = 0; i < 3; i++) if((x[i]||0) !== (y[i]||0)) return (x[i]||0) > (y[i]||0); return false; };

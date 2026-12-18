@@ -27,7 +27,9 @@ Folder `ext` jangan dihapus atau dipindah setelah dipasang.
 4. WD muncul otomatis (auto refresh). Klik judul kolom buat urutin. **▸ Detail** = popup; di popup klik judul kolom tabel (Win/Lose, Turnover, dll) buat urutin terbesar ↔ terkecil. Esc / klik luar = tutup.
 5. **Rekening Member**: klik chip web → panel CS Tools asli web itu (tempel pesan staff, cari member, ganti nama, daftar rekening, tambah rekening). Kursor langsung di kotak tempel pesan.
 
-Cookie disimpan di ekstensi (PC itu aja), nggak di web dan nggak di repo. Web cuma bisa baca halaman BO yang dipakai WD Checker + ubah rekening member (daftar halaman di `ext/background.js`).
+Cookie disimpan di ekstensi (PC itu aja), nggak di web dan nggak di repo. Web cuma bisa baca halaman BO yang dipakai WD Checker + ubah rekening member + add / cut saldo (daftar halaman di `ext/background.js`).
+
+6. **Saldo** (butuh ekstensi 3.2.0): klik chip web → pilih **Add** / **Cut** → tempel daftar member → cek tabelnya → Mulai. Nama web muncul di popup konfirmasi. Transaksi dicek + di-confirm otomatis di Instant; yang nggak cocok ditampilin buat dicek manual.
 
 ## Update
 
@@ -41,6 +43,7 @@ Cookie disimpan di ekstensi (PC itu aja), nggak di web dan nggak di repo. Web cu
 | `net.js` | akses BO lewat ekstensi + baca WD, Game Statement, Turn Over, rekening, Account Listing |
 | `app.js`, `app.css`, `index.html` | tampilan |
 | `cs-panel.js` | panel CS Tools buat tab Rekening Member (dibuat otomatis dari `userscript/` oleh `tools/build.js`) |
+| `cs-saldo.js` | panel add / cut saldo buat tab Saldo (dibuat otomatis juga oleh `tools/build.js`) |
 | `ext/` | ekstensi (ID tetap `mpopnpmfckpbocgfbmahnknnphnedkdp`): jembatan web + CS Tools di halaman BO |
 | `userscript/` | sumber CS Tools (juga bisa dipasang di Tampermonkey) |
 

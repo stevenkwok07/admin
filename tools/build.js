@@ -42,4 +42,27 @@ ${main}
 `;
   fs.writeFileSync(path.join(root, "cs-panel.js"), out);
   console.log("cs-panel.js dibuat");
+
+  // -------------------------------------------------------------------------
+  // cs-saldo.js — modul Bulk saldo (add / kurang) buat tab Saldo di web. Kode sama persis, tanpa QRISHOKI.
+  // -------------------------------------------------------------------------
+  const aBulk = cari(/^\(function \(\) \{$/, cari(/BULK ADJUSTMENT/)), endBulk = cari(/^\}\)\(\);$/, aBulk);
+  const bulk = L.slice(aBulk, endBulk + 1).join("\n"), reQris = /^.*if \(MODE === "add"\) buildPanel\("qris"\);.*$/m;
+  if (!reQris.test(bulk)) throw new Error("boot QRISHOKI nggak ketemu");
+  fs.writeFileSync(path.join(root, "cs-saldo.js"), `// Dibuat otomatis dari userscript/WD-Checker-CS-Tools.user.js oleh tools/build.js — jangan diedit langsung.
+// Panel add / cut saldo buat tab Saldo di web WD Checker. Balikin elemen panelnya.
+window.csSaldoMount = function (ctx) {
+"use strict";
+const location = ctx.location, fetch = ctx.fetch, PW = window;
+const confirm = (t) => window.confirm("WEB: " + ctx.nama + "\\n\\n" + t);   // nama web selalu kelihatan sebelum saldo dikirim
+${L.slice(aCS, endLight + 1).join("\n")}
+CS.token = () => "web";   // token aslinya diisi fetchWeb (app.js), sesuai web panel ini
+CS.brandChip = (cls) => { const c = document.createElement("div"); c.className = cls; const t = document.createElement("span"); t.textContent = ctx.nama; c.appendChild(t); return c; };
+${bulk.replace(reQris, "")}
+const panel = document.getElementById("bulkSaldoPanel"), back = document.getElementById("bulkSaldoBack");
+panel.classList.remove("bs-hide"); panel.remove(); back.remove();
+return panel;
+};
+`);
+  console.log("cs-saldo.js dibuat");
 }

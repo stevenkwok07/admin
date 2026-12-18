@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=3.1.0">
+<link rel="stylesheet" href="app.css?v=3.2.0">
 </head>
 <body>
 <div id="wdc-root">
@@ -84,7 +84,7 @@
   <div class="hint">Web yang statusnya <b style="color:var(--bad)">belum login</b>: klik ↗ Login, login BO di situ, terus balik ke sini (langsung dicek ulang). Kalau BO-nya login di profile Chrome lain, pakai 🍪 Cookie tempel.</div>
 </details>
 
-<div class="tabs"><button class="tab act" data-view="wd">◷ WD Pending</button><button class="tab" data-view="rek">🏦 Rekening Member</button></div>
+<div class="tabs"><button class="tab act" data-view="wd">◷ WD Pending</button><button class="tab" data-view="rek">🏦 Rekening Member</button><button class="tab" data-view="saldo">💰 Saldo</button></div>
 
 <div id="c-view-wd">
 <div class="pnl">
@@ -109,6 +109,13 @@
 <div id="rk-cards" hidden></div>
 </div>
 
+<div id="c-view-saldo" hidden>
+<div class="pnl" style="padding:12px 14px">
+  <div class="rkweb"><span class="rkweb-l">Web</span><span id="sl-webs" style="display:flex;gap:6px;flex-wrap:wrap"></span><span class="grow"></span><span class="seg" id="sl-mode" style="margin-top:0"><button type="button" data-v="add">➕ Add saldo</button><button type="button" data-v="kurang">➖ Cut saldo</button></span></div>
+</div>
+<div id="sl-cs"></div>
+</div>
+
 </div>
 <footer>WD CHECKER · web <span id="v-web"></span> · ekstensi <span id="v-ext">-</span></footer>
 </div>
@@ -116,8 +123,9 @@
 </div>
 <div id="wdc-toast"></div>
 
-<script src="net.js?v=3.1.3"></script>
+<script src="net.js?v=3.2.0"></script>
 <script src="cs-panel.js?v=3.1.0"></script>
-<script src="app.js?v=3.1.3"></script>
+<script src="cs-saldo.js?v=3.2.0"></script>
+<script src="app.js?v=3.2.0"></script>
 </body>
 </html>

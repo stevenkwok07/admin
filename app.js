@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.1.3';
+const VERSI_WEB = '3.2.0';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -305,6 +305,7 @@ async function refresh(){
     lastScan = new Date();
     render();
     cekWL();   // jalan di belakang, nggak ditunggu
+    praMuat(); // siapin panel Rekening semua web, biar ganti web langsung kebuka
   } finally { sibuk = false; }
 }
 function renderRun(){
@@ -355,8 +356,9 @@ function isiForm(id){
 }
 const rapikanCookie = teks => { const p = []; String(teks || '').split(/\r?\n/).forEach(b => b.replace(/^cookie\s*:\s*/i, '').split(';').forEach(x => { x = x.trim(); if(/^[^=\s]+=./.test(x)) p.push(x); })); return p.join('; '); };
 async function simpanCfg(webs){
+  if(sldJalan()) throw new Error('saldo masih diproses, tunggu selesai dulu');
   CFG = await kirimExt({op:'simpanCfg', cfg:{webs}});
-  setSites(CFG.webs); TOK.clear(); RK_FORM.clear();
+  setSites(CFG.webs); TOK.clear(); RK_FORM.clear(); PRA.clear(); SLD.panel.clear(); SLD.kunci = '';
   cadangkan();
   renderWebs();
 }
@@ -432,7 +434,7 @@ $('#c-web-body').addEventListener('click', async e => {
   }
 });
 // sesudah login di tab lain, balik ke tab ini -> langsung refresh
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && !$('#app').hidden && [...ST.values()].some(t => t.st === 'login')){ TOK.clear(); RK_FORM.clear(); refresh(); } });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && !$('#app').hidden && [...ST.values()].some(t => t.st === 'login')){ TOK.clear(); RK_FORM.clear(); PRA.clear(); refresh(); } });
 
 const klikTabel = async e => {
   const g = sel => e.target.closest(sel);
@@ -577,6 +579,36 @@ function renderRek(){
 }
 function rkStatus(t, err){ const e = $('#rk-st'); e.textContent = t || ''; e.style.color = err ? 'var(--bad)' : '#a5d6a7'; }
 const CSW = {id: '', siap: null};   // web yang panel CS Tools-nya lagi kepasang
+// request yang mindahin saldo: nggak pernah diulang otomatis
+const JALUR_SALDO = /\/(save_admin_\w+|confirm|confirm_withdraw)(\/|$)/;
+// ---------- halaman Account Listing tiap web disiapin duluan -> ganti web langsung kebuka, nggak nunggu BO ----------
+const PRA = new Map();   // site.id -> {data:{form}, t, janji, gagal}
+function siapkanWeb(site, baru){
+  let p = PRA.get(site.id);
+  if(!p) PRA.set(site.id, p = {data:null, t:0, janji:null, gagal:0});
+  if(p.janji) return p.janji;
+  if(p.data && !baru) return Promise.resolve(p.data);
+  p.janji = (async () => {
+    const r = await req(site, '/account_listing'); cekRes(r);
+    const doc = htmlDoc(await r.text()), t = (doc.querySelector('meta[name="csrf-token"]') || {}).content;
+    if(!t || halLogin(doc)) throw new Error('sesi BO habis — login BO ' + site.nama + ' dulu');
+    TOK.set(site.id, t);
+    p.data = {form: doc.getElementById('member_search_form')}; p.t = Date.now(); p.gagal = 0;
+    return p.data;
+  })();
+  p.janji.catch(() => { p.data = null; p.gagal = Date.now(); }).finally(() => { p.janji = null; });
+  return p.janji;
+}
+let praJalan = false;
+async function praMuat(){
+  if(praJalan) return;
+  praJalan = true;
+  try{
+    const antri = SITES.filter(s => { const p = PRA.get(s.id); return !s.off && (ST.get(s.id) || {}).st !== 'login' && !(p && (p.data || p.janji || Date.now() - p.gagal < 60e3)); });
+    const kerja = async () => { for(let s; (s = antri.shift());) await siapkanWeb(s).catch(() => {}); };
+    await Promise.all([kerja(), kerja(), kerja()]);
+  } finally { praJalan = false; }
+}
 // fetch versi CS Tools: semua request ke BO web yang dipilih, lewat ekstensi
 function fetchWeb(site){
   return async (url, o = {}) => {
@@ -585,10 +617,24 @@ function fetchWeb(site){
     let body = o.body;
     if(body instanceof FormData) body = new URLSearchParams([...body.entries()].map(([k, v]) => [k, String(v)])).toString();
     else if(body instanceof URLSearchParams) body = body.toString();
-    const h = o.headers || {}, xhr = !!(h['X-Requested-With'] || h['x-requested-with']);
-    const d = await kirimExt({op:'bo', web:site.id, path:u.pathname + u.search, method:String(o.method || 'GET').toUpperCase(), body: body == null ? '' : String(body), xhr});
-    const res = {ok: d.status >= 200 && d.status < 300, status: d.status, url: d.url || u.href, redirected: /\/(login|signin)\b/i.test(d.url || ''),
-      headers: {get: () => null}, text: async () => d.text || '', json: async () => JSON.parse(d.text || 'null'), clone(){ return res; }};
+    const h = o.headers || {}, xhr = !!(h['X-Requested-With'] || h['x-requested-with']), post = String(o.method || 'GET').toUpperCase() === 'POST';
+    const sekali = JALUR_SALDO.test(u.pathname);
+    let d;
+    // _token selalu token web INI (bukan token web yang lagi kebuka). 419 = ditolak sebelum diproses -> aman diulang pakai token baru.
+    for(let i = 0; i < 2; i++){
+      let b = body == null ? '' : String(body);
+      if(post || u.searchParams.has('_token')){
+        let t;
+        try{ t = await tok(site, i > 0); }catch(e){ if(i) break; throw e; }
+        if(post){ const p = new URLSearchParams(b); p.set('_token', t); b = p.toString(); }
+        if(u.searchParams.has('_token')) u.searchParams.set('_token', t);
+      }
+      d = await kirimExt({op:'bo', web:site.id, path:u.pathname + u.search, method: post ? 'POST' : 'GET', body:b, xhr, sekali, manual: o.redirect === 'manual'});
+      if(!post || d.status !== 419) break;
+    }
+    const keLogin = /\/(login|signin)\b/i.test(d.url || '');
+    const res = {ok: d.status >= 200 && d.status < 300 && !keLogin, status: d.status, type: d.type || 'basic', url: d.url || u.href, redirected: keLogin,
+      headers: {get: n => /^content-type$/i.test(n) ? d.ct || null : null}, text: async () => d.text || '', json: async () => JSON.parse(d.text || 'null'), clone(){ return res; }};
     return res;
   };
 }
@@ -598,18 +644,25 @@ async function csPasang(siteId, paksa){
   if(!paksa && CSW.id === site.id && CSW.siap) return CSW.siap;
   CSW.id = site.id; renderRek();
   CSW.siap = (async () => {
-    rkStatus('Membuka panel ' + site.nama + '…');
     document.querySelectorAll('#csToolsBox, #member_search_form_wdc').forEach(x => x.remove());
-    $('#rk-cs').innerHTML = '<div class="pnl"><div class="empty">Membuka panel CS Tools ' + esc(site.nama) + '…</div></div>';
-    // form cari member + token dari halaman Account Listing web itu (dipakai CS Tools)
-    const r = await req(site, '/account_listing'); cekRes(r);
-    const doc = htmlDoc(await r.text());
-    const tokB = (doc.querySelector('meta[name="csrf-token"]') || {}).content;
-    if(!tokB || halLogin(doc)) throw new Error('sesi BO habis — login BO ' + site.nama + ' dulu');
+    // form cari member + token dari halaman Account Listing web itu (dipakai CS Tools).
+    // Udah disiapin -> panel langsung kebuka, sesi BO dicek di belakang.
+    const pra = PRA.get(site.id);
+    let data = !paksa && pra && pra.data;
+    if(data){
+      rkStatus('');
+      if(Date.now() - pra.t > 60e3) siapkanWeb(site, true).catch(e => { if(CSW.id === site.id) rkStatus(e.message, true); });
+    } else {
+      rkStatus('Membuka panel ' + site.nama + '…');
+      $('#rk-cs').innerHTML = '<div class="pnl"><div class="empty">Membuka panel CS Tools ' + esc(site.nama) + '…</div></div>';
+      data = await siapkanWeb(site, true);
+      if(CSW.id !== site.id) return null;   // keburu pindah web lain
+    }
+    const tokB = TOK.get(site.id) || '';
     let m = document.querySelector('meta[name="csrf-token"]');
     if(!m){ m = document.createElement('meta'); m.name = 'csrf-token'; document.head.appendChild(m); }
     m.content = tokB;
-    const f = doc.getElementById('member_search_form');
+    const f = data.form;
     if(f){
       const w = document.createElement('div'); w.id = 'member_search_form_wdc'; w.hidden = true;
       const f2 = document.importNode(f, true); f2.setAttribute('action', new URL(f.getAttribute('action') || '/account_listing', site.origin + '/').href);
@@ -621,7 +674,6 @@ async function csPasang(siteId, paksa){
       f2.addEventListener('submit', e => e.preventDefault(), true);
       w.appendChild(f2); document.body.appendChild(w);
     }
-    if(CSW.id !== site.id) return null;
     window.csMount({
       nama: site.nama,
       location: {origin: site.origin, hostname: new URL(site.origin).hostname, pathname: '/account_listing', search: '', href: site.origin + '/account_listing'},
@@ -637,7 +689,7 @@ async function csPasang(siteId, paksa){
     rkStatus('');
     return box;
   })();
-  CSW.siap.catch(e => { rkStatus(e.message, true); $('#rk-cs').innerHTML = `<div class="pnl"><div class="empty" style="color:var(--bad)">${esc(e.message)}</div></div>`; CSW.siap = null; });
+  CSW.siap.catch(e => { if(CSW.id !== site.id) return; rkStatus(e.message, true); $('#rk-cs').innerHTML = `<div class="pnl"><div class="empty" style="color:var(--bad)">${esc(e.message)}</div></div>`; CSW.siap = null; });
   return CSW.siap;
 }
 const fokusCari = () => { const b = document.getElementById('csToolsBox'); const x = b && (b.querySelector('.cs-paste-input') || b.querySelector('.account-search')); if(x) x.focus(); };
@@ -652,12 +704,49 @@ async function csCari(siteId, q){
 }
 function rkBukaRow(r){ csCari(r.site, r.user); }
 $('#rk-webs').addEventListener('click', async e => { const b = e.target.closest('[data-rkweb]'); if(!b) return; await csPasang(b.dataset.rkweb).catch(() => {}); fokusCari(); });
+$('#rk-webs').addEventListener('pointerover', e => { const b = e.target.closest('[data-rkweb]'), s = b && siteDari(b.dataset.rkweb); if(s) siapkanWeb(s).catch(() => {}); });
 $('#rk-reload').addEventListener('click', async () => { await csPasang(CSW.id, true).catch(() => {}); fokusCari(); });
+
+// ==========================================================
+// 💰 TAB SALDO — add / cut saldo: modul Bulk CS Tools yang sama (cs-saldo.js), buat web yang dipilih
+// ==========================================================
+const SLD = {id:'', mode:'add', kunci:'', panel:new Map()};   // panel: 'site|mode' -> elemen (isian nggak hilang pas pindah web)
+let VERSI_EXT = '0';
+const sldJalan = () => [...SLD.panel.values()].some(p => p.querySelector('.start').disabled);
+function sldPasang(){
+  const isi = $('#sl-cs'), hidup = SITES.filter(s => !s.off);
+  const site = hidup.find(s => s.id === SLD.id) || hidup[0];
+  SLD.id = site ? site.id : '';
+  $('#sl-webs').innerHTML = hidup.map(s => `<button class="rkchip${s.id === SLD.id ? ' on' : ''}" data-slweb="${esc(s.id)}" style="--w:${warnaWeb(s.id)}">${esc(s.nama)}</button>`).join('');
+  $('#sl-mode').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === SLD.mode));
+  const kosong = t => { SLD.kunci = ''; isi.innerHTML = `<div class="pnl"><div class="empty">${t}</div></div>`; };
+  if(lebihBaru(VERSI_EXT_SALDO, VERSI_EXT)) return kosong(`Tab Saldo butuh ekstensi <b>v${VERSI_EXT_SALDO}</b> (di profile ini v${esc(VERSI_EXT)}). Download ulang ZIP, timpa folder <code>ext</code>, klik ⟳ di <code>chrome://extensions</code>, lalu refresh. Jangan klik Remove.`);
+  if(!site) return kosong('Tambah web dulu di ⚙ Pengaturan web');
+  const k = site.id + '|' + SLD.mode;
+  if(SLD.kunci === k) return;
+  isi.innerHTML = '';   // lepas panel lama dulu (id panelnya sama)
+  if(!SLD.panel.has(k)) SLD.panel.set(k, window.csSaldoMount({
+    nama: site.nama, fetch: fetchWeb(site),
+    location: {origin: site.origin, hostname: new URL(site.origin).hostname, pathname: SLD.mode === 'add' ? '/admin_deposit' : '/admin_withdrawal', search: '',
+      get href(){ return site.origin; }, set href(u){ window.open(new URL(u, site.origin).href, '_blank'); }}
+  }));
+  isi.appendChild(SLD.panel.get(k)); SLD.kunci = k;
+}
+function sldGanti(ubah){
+  if(sldJalan()) return toast('Saldo masih diproses, tunggu selesai dulu');
+  Object.assign(SLD, ubah); sldPasang();
+  const t = $('#sl-cs .ta'); if(t) t.focus();
+}
+$('#sl-webs').addEventListener('click', e => { const b = e.target.closest('[data-slweb]'); if(b) sldGanti({id: b.dataset.slweb}); });
+$('#sl-mode').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if(b) sldGanti({mode: b.dataset.v}); });
+window.addEventListener('beforeunload', e => { if(sldJalan()){ e.preventDefault(); e.returnValue = ''; } });
 
 function bukaView(v){
   root.querySelectorAll('.tab').forEach(t => t.classList.toggle('act', t.dataset.view === v));
   $('#c-view-wd').hidden = v !== 'wd';
   $('#c-view-rek').hidden = v !== 'rek';
+  $('#c-view-saldo').hidden = v !== 'saldo';
+  if(v === 'saldo') sldPasang();
   if(v === 'rek'){ renderRek(); csPasang(CSW.id).then(fokusCari, () => {}); }
 }
 root.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => bukaView(t.dataset.view)));
@@ -680,7 +769,7 @@ async function mulaiWeb(){
   let v;
   try{ v = await kirimExt({op:'ping'}); }
   catch(e){ pill('ekstensi belum ada', 'bad'); $('#no-ext').hidden = false; return; }
-  $('#v-ext').textContent = v.versi;
+  $('#v-ext').textContent = VERSI_EXT = v.versi;
   if(lebihBaru(VERSI_EXT_MIN, v.versi)){
     pill('ekstensi v' + v.versi + ' — update', 'bad');
     $('#no-ext').hidden = false;
@@ -703,6 +792,7 @@ $('#gate-form').addEventListener('submit', async e => {
   masukApp().catch(x => toast(x.message));
 });
 $('#c-logout').addEventListener('click', async () => {
+  if(sldJalan()) return toast('Saldo masih diproses, tunggu selesai dulu');
   if(!window.confirm('Logout dari WD Checker?')) return;
   matikan(); await kirimExt({op:'logout'}).catch(() => {});
   location.reload();

@@ -189,3 +189,16 @@ html,body{margin:0;background:#03060f}
 #rk-cs #csToolsBox{position:relative!important;inset:auto!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important;width:100%!important;height:auto!important;max-width:none!important;max-height:none!important;z-index:1!important;display:flex!important;margin:0 0 12px;box-shadow:none!important}
 #rk-cs #csToolsBox .close-btn,#rk-cs #csToolsBox .resize-handle{display:none!important}
 #rk-cs #csToolsBox .header{cursor:default!important}
+
+/* tab Saldo: panel Bulk CS Tools di dalam halaman */
+#sl-cs .bs-panel{width:100%!important;max-width:none!important}
+#sl-cs .bs-panel .x,#sl-cs .bs-panel .chk{display:none!important}
+#sl-mode [data-v="kurang"].on{background:linear-gradient(90deg,#b91c1c,#dc2626)!important}
+/* tombol panel Saldo jangan ketimpa tema web: Add = biru, Cut = merah */
+#wdc-root #sl-cs .bs-panel .btn{background:var(--accent);color:var(--onAccent);border:0;box-shadow:none;font-family:inherit}
+#wdc-root #sl-cs .bs-panel .btn:hover{background:var(--accentH)}
+#wdc-root #sl-cs .bs-panel .btn.sec{background:var(--raise);color:var(--text);border:1px solid var(--line)}
+#wdc-root #sl-cs .bs-panel .seg{display:flex;margin:0;border:1px solid var(--line);background:var(--inset)}
+#wdc-root #sl-cs .bs-panel .seg button{flex:1;height:auto;border:0;background:transparent;color:var(--muted);white-space:nowrap;padding:7px 8px}
+#wdc-root #sl-cs .bs-panel .seg button.on{background:var(--accent);color:var(--onAccent)}
+#wdc-root #sl-cs .bs-panel .hd .dot{background:var(--dotc)}
