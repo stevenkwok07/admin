@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.2.0';
+const VERSI_WEB = '3.2.1';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -51,7 +51,8 @@ async function toLoad(key){
   if(!site || !hr[s.i]) return;
   const f = {provider:s.provider, semua:!s.provider, sop:s.sop, val:s.val.trim(), wls:s.wls, sort:s.sort, page:s.page};
   const c = toDefault(f) && TOCACHE.get(toKey(site, hr[s.i].url));
-  if(c && Date.now() - c.t < WL_TTL_MS && !s.paksa){ s.data = c.data; if(s.data.tik.length) s.per = s.data.tik.length; s.st = 'ok'; s.err = ''; render(); return; }
+  if(c && Date.now() - c.t < WL_TTL_MS && !s.paksa){ s.data = c.data; if(s.data.tik.length) s.per = s.data.tik.length; s.st = 'ok'; s.err = ''; render(); if(URUT.tik) toSemua(key); return; }
+  if(s.paksa) s.all = null;
   s.paksa = false;
   s.st = 'load'; s.err = ''; render();
   try{
@@ -61,6 +62,46 @@ async function toLoad(key){
     s.st = 'ok';
   }catch(e){ s.st = 'err'; s.err = e.message; }
   render();
+  if(s.st === 'ok' && URUT.tik) toSemua(key);
+}
+// Urutin tiket = dari SEMUA halaman (bukan cuma halaman yang kebuka): semua halaman diambil dulu, baru diurutin di sini.
+const TO_MAKS_HAL = 200;
+const toSig = s => JSON.stringify([s.i, s.provider, s.sop, s.val.trim(), s.wls]);
+const toHal = s => s.data && s.data.total && s.per ? Math.max(1, Math.ceil(s.data.total / s.per)) : 1;
+async function toSemua(key){
+  const s = toState(key), site = siteRow(key), r = ROWS.find(x => x.key === key), d = r && wlDari(r);
+  const hr = d && d.st === 'ok' ? (d.harian || []).filter(x => x.url) : [], sig = toSig(s), hal = toHal(s);
+  if(!site || !hr[s.i] || hal < 2 || (s.all && s.all.sig === sig)) return;
+  const url = hr[s.i].url, n = Math.min(hal, TO_MAKS_HAL), a = s.all = {sig, st:'load', n:0, dari:n, hal, rows:[], gagal:0, t:0, urut:null};
+  const f = {provider:s.provider, semua:!s.provider, sop:s.sop, val:s.val.trim(), wls:s.wls, sort:s.sort};
+  const batal = () => s.all !== a || TOV.get(key) !== s || !OPEN.has(key) || !URUT.tik;
+  render();
+  const hasil = [], antri = Array.from({length:n}, (_, i) => i + 1);
+  const kerja = async () => {
+    for(let p; !batal() && (p = antri.shift());){
+      for(let i = 0; i < 2; i++){
+        try{ const t = bacaTO((await toMinta(site, url, {...f, page:p})).doc); if(!t.tikH) throw new Error('tabel nggak kebaca'); hasil[p] = t.tik; break; }
+        catch(e){ if(i) a.gagal++; }
+      }
+      a.n++;
+      const el = document.querySelector('[data-toprog]'); if(el && !batal()) el.textContent = `${a.n}/${n}`;
+    }
+  };
+  await Promise.all([kerja(), kerja(), kerja(), kerja()]);
+  if(batal()){ if(s.all === a) s.all = null; return; }
+  // member yang masih main bikin tiket geser ke halaman berikutnya -> tiket yang sama jangan kehitung 2x
+  const ada = new Set();
+  a.rows = hasil.flat().filter(x => { if(!x) return false; const k = JSON.stringify(x.slice(1)); return !ada.has(k) && ada.add(k); });
+  a.t = new Date(); a.st = 'ok'; s.page = 1;
+  render();
+}
+// tiket semua halaman yang udah diurutin, atau null kalau lagi nggak diurutin / belum kekumpul
+function toUrut(s){
+  const a = s.all, u = URUT.tik;
+  if(!u || !a || a.st !== 'ok' || a.sig !== toSig(s)) return null;
+  const k = u.c + '|' + u.d;
+  if(!a.urut || a.urut.k !== k) a.urut = {k, rows: a.rows.map(r => ({r, t:(r[u.c] || []).join('\n')})).map(x => ({...x, n:angkaSel(x.t)})).sort((x, y) => bandingSel(x, y) * u.d).map(x => x.r)};
+  return a.urut.rows;
 }
 function selTO(baris, kolom){
   return baris.map((t, i) => {
@@ -95,13 +136,18 @@ function htmlTO(r, d){
   else {
     const t = s.data;
     const sum = t.sumH && t.sumV ? `<div style="overflow-x:auto"><table class="tosum"><thead><tr>${t.sumH.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody><tr>${t.sumV.map((v, i) => `<td${i === 0 ? ' style="font-weight:700"' : ''}>${/^-/.test(v) ? `<span class="neg">${esc(v)}</span>` : esc(v)}</td>`).join('')}</tr></tbody></table></div>` : '';
-    const pages = t.total && s.per ? Math.max(1, Math.ceil(t.total / s.per)) : 1;
-    const tik = t.tikH ? `<div style="overflow-x:auto"><table class="totik" data-urut-id="tik"><thead><tr>${t.tikH.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.tik.length ? t.tik.map(row => `<tr>${row.map((b, i) => `<td>${selTO(b, t.tikH[i])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${t.tikH.length}" class="empty">Nggak ada tiket</td></tr>`}</tbody></table></div>` : '<div class="empty">Tabel tiket nggak kebaca</div>';
-    const pg = pages > 1 ? `<div class="pg"><span class="grow"></span><span style="color:var(--mu)">Halaman ${s.page} / ${pages}${t.total != null ? ' · ' + formatRibuan(t.total) + ' tiket' : ''}</span>
+    const urut = toUrut(s), a = URUT.tik && s.all && s.all.sig === toSig(s) ? s.all : null;
+    const pages = urut ? Math.max(1, Math.ceil(urut.length / s.per)) : toHal(s);
+    const baris = urut ? urut.slice((s.page - 1) * s.per, s.page * s.per) : t.tik, jml = urut ? urut.length : t.total;
+    const info = !a ? '' : a.st === 'load' ? `<div class="hint" style="color:var(--warn)">⟳ Ngambil semua halaman dulu: <b data-toprog>${a.n}/${a.dari}</b>… urutan di bawah masih halaman ini aja</div>`
+      : `<div class="hint">✓ Diurutin dari <b>semua halaman</b>: ${formatRibuan(a.rows.length)} tiket · diambil ${jam(a.t)} (klik Search buat ambil ulang)</div>`
+        + (a.gagal || a.hal > a.dari ? `<div class="hint" style="color:var(--bad)">⚠ Belum lengkap: ${a.gagal ? a.gagal + ' halaman gagal diambil. ' : ''}${a.hal > a.dari ? `cuma ${a.dari} dari ${a.hal} halaman yang diambil.` : ''} Klik Search buat coba lagi</div>` : '');
+    const tik = t.tikH ? `<div style="overflow-x:auto"><table class="totik" data-urut-id="tik"${urut ? ' data-sudah="1"' : ''}><thead><tr>${t.tikH.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${baris.length ? baris.map(row => `<tr>${row.map((b, i) => `<td>${selTO(b, t.tikH[i])}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${t.tikH.length}" class="empty">Nggak ada tiket</td></tr>`}</tbody></table></div>` : '<div class="empty">Tabel tiket nggak kebaca</div>';
+    const pg = pages > 1 ? `<div class="pg"><span class="grow"></span><span style="color:var(--mu)">Halaman ${s.page} / ${pages}${jml != null ? ' · ' + formatRibuan(jml) + ' tiket' : ''}</span>
         <button data-topage="${s.page - 1}" data-key="${k}" ${s.page <= 1 ? 'disabled' : ''}>‹</button>
         ${[...new Set([1, s.page - 1, s.page, s.page + 1, pages])].filter(p => p >= 1 && p <= pages).sort((a, b) => a - b).map(p => `<button data-topage="${p}" data-key="${k}" class="${p === s.page ? 'act' : ''}">${p}</button>`).join('')}
         <button data-topage="${s.page + 1}" data-key="${k}" ${s.page >= pages ? 'disabled' : ''}>›</button></div>` : '';
-    isi = sum + tik + pg;
+    isi = sum + info + tik + pg;
   }
   return `<div class="dbox full"><h4>🎟 Turn Over</h4>
     <div class="tohead"><b>${esc((ctx && ctx.judul.split(/\s+/)[0]) || r.user || '')}</b><span>${esc(ctx ? ctx.judul.replace(/^\S+\s*/, '').replace(/\s+/g, ' ') : hr[s.i].tgl)}</span></div>
@@ -444,9 +490,10 @@ const klikTabel = async e => {
   if((b = g('[data-csu]'))){ const r = ROWS.find(x => x.key === b.dataset.csu); if(r) rkBukaRow(r); return; }
   if((b = g('[data-toi]'))){ const s = toState(b.dataset.key); s.i = +b.dataset.toi; s.page = 1; s.provider = ''; s.data = null; toLoad(b.dataset.key); return; }
   if((b = g('[data-tocari]'))){ const s = toState(b.dataset.tocari); s.page = 1; s.paksa = true; toLoad(b.dataset.tocari); return; }
-  if((b = g('[data-topage]'))){ if(b.disabled) return; const s = toState(b.dataset.key); s.page = +b.dataset.topage; toLoad(b.dataset.key); return; }
+  if((b = g('[data-topage]'))){ if(b.disabled) return; const s = toState(b.dataset.key); s.page = +b.dataset.topage; if(toUrut(s)) render(); else toLoad(b.dataset.key); return; }
   if((b = g('[data-det]'))){
     const k = b.dataset.det;
+    delete URUT.tik;   // member lain: mulai tanpa urutan (biar nggak langsung narik puluhan halaman)
     if(OPEN.has(k)) OPEN.clear();
     else { OPEN.clear(); OPEN.add(k); const site = siteRow(k), pid = playerIdDari(k); if(site && pid){ muatDetail(site, pid); cekWL(); } }
     render(); return;
@@ -807,18 +854,17 @@ function angkaSel(t){
   else t = t.replace(/,/g, '');
   const n = parseFloat(t); return isNaN(n) ? null : n;
 }
+const bandingSel = (a, b) => a.n != null && b.n != null ? a.n - b.n : a.t.localeCompare(b.t);
 function urutTabel(box){
   box.querySelectorAll('table[data-urut-id]').forEach(tb => {
     const id = tb.dataset.urutId, u = URUT[id];
     tb.querySelectorAll('thead th').forEach((th, i) => { if(!th.textContent.trim()) return; th.dataset.urut = id + '|' + i; th.style.cursor = 'pointer'; th.title = 'Klik buat urutin'; th.dataset.arah = u && u.c === i ? (u.d > 0 ? '▲' : '▼') : '↕'; });
-    if(!u) return;
+    if(!u || tb.dataset.sudah) return;
     const body = tb.tBodies[0]; if(!body) return;
     const rows = [...body.rows].filter(r => !r.classList.contains('tot') && r.cells.length > u.c), tetap = [...body.rows].filter(r => !rows.includes(r));
     rows.sort((a, b) => {
       const ta = a.cells[u.c].innerText || a.cells[u.c].textContent, tbb = b.cells[u.c].innerText || b.cells[u.c].textContent;
-      const x = angkaSel(ta), y = angkaSel(tbb);
-      if(x != null && y != null) return (x - y) * u.d;
-      return ta.localeCompare(tbb) * u.d;
+      return bandingSel({t:ta, n:angkaSel(ta)}, {t:tbb, n:angkaSel(tbb)}) * u.d;
     });
     rows.concat(tetap).forEach(r => body.appendChild(r));
   });
@@ -827,6 +873,14 @@ function urutKlik(th){
   const [id, c] = th.dataset.urut.split('|'), u = URUT[id];
   URUT[id] = u && u.c === +c ? (u.d < 0 ? {c:+c, d:1} : null) : {c:+c, d:-1};
   if(!URUT[id]) delete URUT[id];
+  const key = [...OPEN][0];
+  if(id === 'tik' && key){
+    const s = toState(key), semua = toHal(s) > 1;
+    if(semua && s.st === 'ok'){
+      if(URUT.tik){ if(s.all && s.all.st === 'ok') s.page = 1; toSemua(key); }
+      else { s.page = 1; toLoad(key); return; }   // urutan dimatiin -> balik ke halaman 1 BO
+    }
+  }
   render();
 }
 // popup: Esc = tutup
