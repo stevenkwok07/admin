@@ -473,7 +473,7 @@ CS.brandChip = (cls) => { const c = document.createElement("div"); c.className =
     // ukuran lebih gede biar kebaca. error/warn nempel lebih lama karena lebih penting.
     let rkToastHost = null;
     function rkToastContainer() {
-        if (rkToastHost && rkToastHost.isConnected) return rkToastHost;
+        rkToastHost = document.getElementById('csToastHost'); if (rkToastHost) return rkToastHost;
         rkToastHost = document.createElement('div');
         rkToastHost.id = 'csToastHost';
         rkToastHost.style.cssText = `
@@ -504,7 +504,7 @@ CS.brandChip = (cls) => { const c = document.createElement("div"); c.className =
         const dot = document.createElement('span');
         dot.style.cssText = `width:10px;height:10px;border-radius:50%;flex-shrink:0;background:${c.dot};box-shadow:0 0 0 4px ${c.dot}33`;
         const text = document.createElement('span');
-        text.textContent = msg;
+        text.textContent = ctx.label() + msg;
         el.appendChild(dot);
         el.appendChild(text);
         host.appendChild(el);
@@ -1006,13 +1006,13 @@ CS.brandChip = (cls) => { const c = document.createElement("div"); c.className =
     }
 
     function rkGetSearchFormAction() {
-        const form = document.querySelector('#member_search_form');
+        const form = ctx.form;
         if (form && form.action) return form.action;
         return location.origin + '/account_listing';
     }
 
     function rkBuildSearchFormData(query, searchType) {
-        const form = document.querySelector('#member_search_form');
+        const form = ctx.form;
         const fd = new FormData();
         if (form) {
             new FormData(form).forEach((v, k) => fd.append(k, v));
@@ -2276,7 +2276,7 @@ ${isAccountPage ? `
         brand.className = "cs-brand";
 
         const pageLogo = document.querySelector(".navbar-brand img");
-        const src = (pageLogo && pageLogo.src) || RK_FALLBACK_LOGO[RK_SITE];
+        const src = ""; brand.appendChild(CS.brandChip("cs-logo-chip cs-nama-web"));
 
         if (src) {
             const logoChip = document.createElement("div");

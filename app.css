@@ -202,3 +202,6 @@ html,body{margin:0;background:#03060f}
 #wdc-root #sl-cs .bs-panel .seg button{flex:1;height:auto;border:0;background:transparent;color:var(--muted);white-space:nowrap;padding:7px 8px}
 #wdc-root #sl-cs .bs-panel .seg button.on{background:var(--accent);color:var(--onAccent)}
 #wdc-root #sl-cs .bs-panel .hd .dot{background:var(--dotc)}
+#wdc-root .rkchip.sibuk{animation:wdsibuk .7s ease-in-out infinite alternate}
+@keyframes wdsibuk{to{opacity:.45}}
+#rk-cs #csToolsBox .cs-nama-web{color:#fff;font-weight:800;font-size:15px;letter-spacing:.04em}

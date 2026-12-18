@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.2.2';
+const VERSI_WEB = '3.2.3';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';
@@ -418,6 +418,8 @@ async function simpanCfg(webs){
   if(sldJalan()) throw new Error('saldo masih diproses, tunggu selesai dulu');
   CFG = await kirimExt({op:'simpanCfg', cfg:{webs}});
   setSites(CFG.webs); TOK.clear(); RK_FORM.clear(); PRA.clear(); SLD.panel.clear(); SLD.kunci = '';
+  // web yang dihapus / dimatiin / ganti alamat: panelnya dibuang. Web lain nggak disentuh (bisa aja lagi jalan)
+  [...CSP].forEach(([id, p]) => { const x = siteDari(id); if(!x || x.off || x.origin !== p.origin) csBuang(id); });
   cadangkan();
   renderWebs();
 }
@@ -634,7 +636,7 @@ function rkKirimForm(key){
 const RKM = {kartu: []};
 function renderRek(){
   const box = $('#rk-webs');
-  const html = SITES.filter(s => !s.off).map(s => `<button class="rkchip${s.id === CSW.id ? ' on' : ''}" data-rkweb="${esc(s.id)}" style="--w:${warnaWeb(s.id)}">${esc(s.nama)}</button>`).join('') || '<span class="hint" style="margin:0">Belum ada web</span>';
+  const html = SITES.filter(s => !s.off).map(s => `<button class="rkchip${s.id === CSW.id ? ' on' : ''}${SIBUK.get(s.id) ? ' sibuk' : ''}" data-rkweb="${esc(s.id)}" style="--w:${warnaWeb(s.id)}">${esc(s.nama)}</button>`).join('') || '<span class="hint" style="margin:0">Belum ada web</span>';
   if(box.innerHTML !== html) box.innerHTML = html;
 }
 function rkStatus(t, err){ const e = $('#rk-st'); e.textContent = t || ''; e.style.color = err ? 'var(--bad)' : '#a5d6a7'; }
@@ -669,8 +671,15 @@ async function praMuat(){
     await Promise.all([kerja(), kerja(), kerja()]);
   } finally { praJalan = false; }
 }
+// web yang lagi ada request-nya -> chip-nya kedip
+const SIBUK = new Map();
+function webSibuk(id, d){ SIBUK.set(id, Math.max(0, (SIBUK.get(id) || 0) + d)); const b = [...document.querySelectorAll('[data-rkweb]')].find(x => x.dataset.rkweb === id); if(b) b.classList.toggle('sibuk', SIBUK.get(id) > 0); }
 // fetch versi CS Tools: semua request ke BO web yang dipilih, lewat ekstensi
 function fetchWeb(site){
+  const jalan = fetchWeb1(site);
+  return async (url, o) => { webSibuk(site.id, 1); try{ return await jalan(url, o); } finally { webSibuk(site.id, -1); } };
+}
+function fetchWeb1(site){
   return async (url, o = {}) => {
     const u = new URL(String(url), site.origin + '/');
     if(u.origin !== site.origin) throw new Error('alamat di luar web ' + site.nama);
@@ -698,61 +707,65 @@ function fetchWeb(site){
     return res;
   };
 }
+// Panel tiap web tetap hidup pas pindah web: yang nggak kelihatan diparkir (disembunyiin, bukan dibuang),
+// jadi ganti rekening yang lagi jalan tetap lanjut sampai beres.
+const CSP = new Map();   // site.id -> {box, origin}
+const parkir = document.createElement('div'); parkir.hidden = true; document.body.appendChild(parkir);
+function csParkir(){ const b = document.getElementById('csToolsBox'); if(b){ b.id = 'csToolsBox_parkir'; parkir.appendChild(b); } }
+function csBuang(id){ const p = CSP.get(id); if(p) p.box.remove(); CSP.delete(id); if(CSW.id === id) CSW.siap = null; }
 async function csPasang(siteId, paksa){
   const site = siteDari(siteId) || SITES.find(s => !s.off);
   if(!site){ $('#rk-cs').innerHTML = '<div class="pnl"><div class="empty">Tambah web dulu di ⚙ Pengaturan web</div></div>'; return null; }
   if(!paksa && CSW.id === site.id && CSW.siap) return CSW.siap;
+  csParkir();
+  if(paksa) csBuang(site.id);
   CSW.id = site.id; renderRek();
+  const isi = $('#rk-cs');
+  const tampil = box => { box.id = 'csToolsBox'; isi.innerHTML = ''; isi.appendChild(box); return box; };
   CSW.siap = (async () => {
-    document.querySelectorAll('#csToolsBox, #member_search_form_wdc').forEach(x => x.remove());
-    // form cari member + token dari halaman Account Listing web itu (dipakai CS Tools).
-    // Udah disiapin -> panel langsung kebuka, sesi BO dicek di belakang.
-    const pra = PRA.get(site.id);
+    const pra = PRA.get(site.id), hidup = CSP.get(site.id);
     let data = !paksa && pra && pra.data;
-    if(data){
+    if(hidup || data){
       rkStatus('');
-      if(Date.now() - pra.t > 60e3) siapkanWeb(site, true).catch(e => { if(CSW.id === site.id) rkStatus(e.message, true); });
+      // udah disiapin -> langsung kebuka, sesi BO dicek di belakang
+      if(!pra || Date.now() - pra.t > 60e3) siapkanWeb(site, true).catch(e => { if(CSW.id === site.id) rkStatus(e.message, true); });
+      if(hidup) return tampil(hidup.box);
     } else {
       rkStatus('Membuka panel ' + site.nama + '…');
-      $('#rk-cs').innerHTML = '<div class="pnl"><div class="empty">Membuka panel CS Tools ' + esc(site.nama) + '…</div></div>';
+      isi.innerHTML = '<div class="pnl"><div class="empty">Membuka panel CS Tools ' + esc(site.nama) + '…</div></div>';
       data = await siapkanWeb(site, true);
       if(CSW.id !== site.id) return null;   // keburu pindah web lain
     }
-    const tokB = TOK.get(site.id) || '';
-    let m = document.querySelector('meta[name="csrf-token"]');
-    if(!m){ m = document.createElement('meta'); m.name = 'csrf-token'; document.head.appendChild(m); }
-    m.content = tokB;
-    const f = data.form;
-    if(f){
-      const w = document.createElement('div'); w.id = 'member_search_form_wdc'; w.hidden = true;
-      const f2 = document.importNode(f, true); f2.setAttribute('action', new URL(f.getAttribute('action') || '/account_listing', site.origin + '/').href);
-      // cuma buat dibaca isiannya: tombol dibuang & id isian dihapus, biar CS Tools nggak "ngeklik Search"
-      // di form ini (kalau kekirim, browser pindah ke halaman BO -> 419 Page Expired)
-      f2.querySelectorAll('script, button, input[type=submit], input[type=button], input[type=image]').forEach(x => x.remove());
-      f2.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
-      f2.removeAttribute('onsubmit');
-      f2.addEventListener('submit', e => e.preventDefault(), true);
-      w.appendChild(f2); document.body.appendChild(w);
+    // form cari member web itu: cuma buat dibaca isiannya, nggak dipasang di halaman (biar nggak bisa kekirim)
+    let form = null;
+    if(data.form){
+      form = document.importNode(data.form, true);
+      form.setAttribute('action', new URL(data.form.getAttribute('action') || '/account_listing', site.origin + '/').href);
+      form.querySelectorAll('script, button, input[type=submit], input[type=button], input[type=image]').forEach(x => x.remove());
     }
+    let box = null;
     window.csMount({
-      nama: site.nama,
+      nama: site.nama, form,
+      label: () => box && box.id !== 'csToolsBox' ? site.nama + ' · ' : '',   // notif dari web yang lagi nggak kelihatan
       location: {origin: site.origin, hostname: new URL(site.origin).hostname, pathname: '/account_listing', search: '', href: site.origin + '/account_listing'},
       fetch: fetchWeb(site),
-      rename: (pid, nama) => {
-        const el = document.querySelector(`#csToolsBox .rk-card[data-player-id="${CSS.escape(String(pid))}"] .rk-username`);
-        return rkGantiNama(site, String(pid), nama, el ? el.textContent.trim() : '');
+      rename: async (pid, nama) => {
+        const el = box && box.querySelector(`.rk-card[data-player-id="${CSS.escape(String(pid))}"] .rk-username`);
+        webSibuk(site.id, 1);
+        try{ return await rkGantiNama(site, String(pid), nama, el ? el.textContent.trim() : ''); } finally { webSibuk(site.id, -1); }
       }
     });
-    const box = document.getElementById('csToolsBox');
+    box = document.getElementById('csToolsBox');
     if(!box) throw new Error('panel CS Tools nggak kebuka');
-    $('#rk-cs').innerHTML = ''; $('#rk-cs').appendChild(box);
+    CSP.set(site.id, {box, origin: site.origin});
     rkStatus('');
-    return box;
+    return tampil(box);
   })();
-  CSW.siap.catch(e => { if(CSW.id !== site.id) return; rkStatus(e.message, true); $('#rk-cs').innerHTML = `<div class="pnl"><div class="empty" style="color:var(--bad)">${esc(e.message)}</div></div>`; CSW.siap = null; });
-  return CSW.siap;
+  const siap = CSW.siap;
+  siap.catch(e => { if(CSW.siap !== siap) return; rkStatus(e.message, true); isi.innerHTML = `<div class="pnl"><div class="empty" style="color:var(--bad)">${esc(e.message)}</div></div>`; CSW.siap = null; });
+  return siap;
 }
-const fokusCari = () => { const b = document.getElementById('csToolsBox'); const x = b && (b.querySelector('.cs-paste-input') || b.querySelector('.account-search')); if(x) x.focus(); };
+const fokusCari = () => { const b = document.getElementById('csToolsBox'); const x = b && (b.querySelector('.cs-paste-input') || b.querySelector('.account-search')); if(x){ x.focus(); x.select(); } };   // diblok -> tempel pesan baru langsung nimpa yang lama
 // buka tab Rekening Member di web itu + langsung cari username-nya
 async function csCari(siteId, q){
   bukaView('rek');

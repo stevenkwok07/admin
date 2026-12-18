@@ -29,6 +29,13 @@ console.log("ext/content.js dibuat");
   const b = main.indexOf("            try {\n                if (!pid) throw new Error(\"pilih member dulu");
   if (a < 0 || b < 0) throw new Error("blok ganti nama CS Tools nggak ketemu");
   main = main.slice(0, a) + "            async function attempt() {\n                return ctx.rename(pid, newName);\n            }\n\n" + main.slice(b);
+  // Panel beberapa web bisa hidup barengan (yang nggak kelihatan tetap jalan): form cari per web, notif nyebut nama web
+  const ganti = (dari, ke, n) => { const p = main.split(dari); if (p.length !== n + 1) throw new Error("patch panel nggak cocok: " + dari); main = p.join(ke); };
+  ganti("document.querySelector('#member_search_form')", "ctx.form", 2);
+  ganti("if (rkToastHost && rkToastHost.isConnected) return rkToastHost;", "rkToastHost = document.getElementById('csToastHost'); if (rkToastHost) return rkToastHost;", 1);
+  // logo cadangan (MEGA777) nggak dipakai di web: header selalu nama web yang dipilih
+  ganti("const src = (pageLogo && pageLogo.src) || RK_FALLBACK_LOGO[RK_SITE];", 'const src = ""; brand.appendChild(CS.brandChip("cs-logo-chip cs-nama-web"));', 1);
+  ganti("text.textContent = msg;", "text.textContent = ctx.label() + msg;", 1);
   const out = `// Dibuat otomatis dari userscript/WD-Checker-CS-Tools.user.js oleh tools/build.js — jangan diedit langsung.
 // Panel CS Tools (Account Listing) buat tab Rekening Member di web WD Checker.
 window.csMount = function (ctx) {
