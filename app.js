@@ -1,5 +1,5 @@
 // WD CHECKER — tampilan + alur (web GitHub Pages). Data BO lewat ekstensi (net.js).
-const VERSI_WEB = '3.2.3';
+const VERSI_WEB = '3.2.4';
 const root = document.getElementById('wdc-root');
 const $ = s => root.querySelector(s);
 const KEY_CFG = 'wdc_web_cfg_v1';

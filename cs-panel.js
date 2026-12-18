@@ -1033,9 +1033,13 @@ CS.brandChip = (cls) => { const c = document.createElement("div"); c.className =
     async function rkSearchMembers(query, searchType) {
         const url = rkGetSearchFormAction();
         const fd = rkBuildSearchFormData(query, searchType);
+        ['form_select', 'form_option'].forEach((k) => { if (fd.has(k)) fd.set(k, searchType === 'rekening' ? 'user_account_number' : 'user_name'); });
         const res = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        return await res.text();
+        const teks = await res.text();
+        let tolak = null; try { tolak = JSON.parse(teks); } catch (e) { /* HTML = normal */ }
+        if (tolak && typeof tolak === 'object' && (tolak.m || tolak.message) && !tolak.html) throw new Error('BO nolak pencarian: ' + (tolak.m || tolak.message));
+        return teks;
     }
 
     // Cari member by rekening pakai semua bentuk nomor (lihat rkNumVariants), hasil digabung tanpa dobel.

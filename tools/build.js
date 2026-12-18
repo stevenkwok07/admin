@@ -35,6 +35,12 @@ console.log("ext/content.js dibuat");
   ganti("if (rkToastHost && rkToastHost.isConnected) return rkToastHost;", "rkToastHost = document.getElementById('csToastHost'); if (rkToastHost) return rkToastHost;", 1);
   // logo cadangan (MEGA777) nggak dipakai di web: header selalu nama web yang dipilih
   ganti("const src = (pageLogo && pageLogo.src) || RK_FALLBACK_LOGO[RK_SITE];", 'const src = ""; brand.appendChild(CS.brandChip("cs-logo-chip cs-nama-web"));', 1);
+  // GIGA wajib tau jenis pencariannya (dropdown form_select), kalau nggak: 400 "Please select the date value"
+  ganti("const fd = rkBuildSearchFormData(query, searchType);", "const fd = rkBuildSearchFormData(query, searchType);\n        ['form_select', 'form_option'].forEach((k) => { if (fd.has(k)) fd.set(k, searchType === 'rekening' ? 'user_account_number' : 'user_name'); });", 1);
+  // BO nolak pencarian -> tampilin pesannya, jangan kebaca "member gak ketemu" / "nomor aman"
+  const reCari = /(async function rkSearchMembers\([\s\S]*?)return await res\.text\(\);/;
+  if (!reCari.test(main)) throw new Error("rkSearchMembers nggak ketemu");
+  main = main.replace(reCari, "$1const teks = await res.text();\n        let tolak = null; try { tolak = JSON.parse(teks); } catch (e) { /* HTML = normal */ }\n        if (tolak && typeof tolak === 'object' && (tolak.m || tolak.message) && !tolak.html) throw new Error('BO nolak pencarian: ' + (tolak.m || tolak.message));\n        return teks;");
   ganti("text.textContent = msg;", "text.textContent = ctx.label() + msg;", 1);
   const out = `// Dibuat otomatis dari userscript/WD-Checker-CS-Tools.user.js oleh tools/build.js — jangan diedit langsung.
 // Panel CS Tools (Account Listing) buat tab Rekening Member di web WD Checker.
